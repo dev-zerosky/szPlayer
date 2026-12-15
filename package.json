@@ -1,0 +1,39 @@
+{
+  "name": "szplayer",
+  "productName": "szPlayer",
+  "author": "dev-zerosky",
+  "description": "szPlayer",
+  "version": "0.1.4",
+  "private": true,
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "dist:win": "electron-builder --win --dir --x64 && node installer.js && node verify-release.js"
+  },
+  "build": {
+    "appId": "com.skyze.szplayer",
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "main.js",
+      "assets/zerosky.ico",
+      "associations.js",
+      "preload.js",
+      "updates.js",
+      "index.html",
+      "renderer.js",
+      "style.css",
+      "LICENSE"
+    ],
+    "win": {
+      "icon": "assets/zerosky.ico",
+      "signExecutable": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^42.0.0",
+    "electron-builder": "^26.18.0",
+    "electron-winstaller": "^5.4.4"
+  }
+}
