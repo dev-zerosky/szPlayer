@@ -253,14 +253,27 @@ function createWindow(pendingVideo) {
   })
 
   let origin
+  let dragSize
+  let lastContentSize
   window.webContents.ipc.on('video-drag', (event, action, dx, dy) => {
     if (event.senderFrame !== window.webContents.mainFrame) return
     if (action === 'end' || window.isMaximized() || window.isFullScreen()) {
       origin = null
     } else if (action === 'start') {
-      origin = window.getPosition()
+      origin = window.getBounds()
+      const [width, height] = window.getContentSize()
+      // At fractional DPI the outer bounds round outwards as the window moves.
+      // Use the frameless client size to detect real resizes between drags.
+      if (width !== lastContentSize?.[0] || height !== lastContentSize?.[1]) {
+        dragSize = { width: origin.width, height: origin.height }
+        if (process.platform === 'win32' && !Number.isInteger(screen.getDisplayMatching(origin).scaleFactor)) {
+          dragSize.width = Math.floor((origin.width + width) / 2)
+          dragSize.height = Math.floor((origin.height + height) / 2)
+        }
+      }
     } else if (action === 'move' && origin && Number.isInteger(dx) && Number.isInteger(dy)) {
-      window.setPosition(origin[0] + dx, origin[1] + dy)
+      window.setBounds({ x: origin.x + dx, y: origin.y + dy, ...dragSize })
+      lastContentSize = window.getContentSize()
     }
   })
   window.webContents.once('did-finish-load', () => {
