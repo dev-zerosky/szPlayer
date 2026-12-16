@@ -168,3 +168,7 @@ npm run dist:win
 - **설치 방식** — Squirrel.Windows
 - **생성 경로** — `dist/squirrel/<버전>/szPlayerSetup.exe`
 - **일반 설치에 필요한 파일** — `szPlayerSetup.exe` 하나
+
+---
+
+이 앱은 AI의 도움을 받아 만들어졌습니다.

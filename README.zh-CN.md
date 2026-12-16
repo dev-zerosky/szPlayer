@@ -168,3 +168,7 @@ npm run dist:win
 - **安装方式** — Squirrel.Windows
 - **输出路径** — `dist/squirrel/<版本>/szPlayerSetup.exe`
 - **普通安装** — 只需 `szPlayerSetup.exe` 一个文件。
+
+---
+
+本应用在 AI 的帮助下开发完成。

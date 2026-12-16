@@ -168,3 +168,7 @@ npm run dist:win
 - **Installer** — Squirrel.Windows
 - **Output** — `dist/squirrel/<version>/szPlayerSetup.exe`
 - **For end users** — Only `szPlayerSetup.exe` is required.
+
+---
+
+This app was built with the help of AI.
