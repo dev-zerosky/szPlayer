@@ -3,13 +3,13 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "license": "MIT",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
+    "start": "electron . --user-data-dir=.runtime/profile",
+    "dev": "electron . --dev --user-data-dir=.runtime/profile",
     "dist:win": "electron-builder --win --dir --x64 && node installer.js && node verify-release.js"
   },
   "build": {
@@ -17,12 +17,15 @@
     "electronDist": "node_modules/electron/dist",
     "files": [
       "main.js",
+      "playlist.js",
+      "settings.js",
       "assets/zerosky.ico",
       "associations.js",
       "preload.js",
       "updates.js",
       "index.html",
       "renderer.js",
+      "context-menu.js",
       "style.css",
       "LICENSE"
     ],

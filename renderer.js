@@ -1,12 +1,297 @@
-const input = document.querySelector('input')
 const video = document.querySelector('video')
+const lastFrame = document.querySelector('#last-frame')
+let frameRequest
+let frameTimer
+
+function cancelFrameWait() {
+  if (frameRequest != null) video.cancelVideoFrameCallback(frameRequest)
+  frameRequest = null
+  clearTimeout(frameTimer)
+}
+
+function releaseFrame() {
+  cancelFrameWait()
+  if (lastFrame.hidden) return
+  lastFrame.hidden = true
+  lastFrame.width = lastFrame.height = 0
+}
+
+function holdFrame() {
+  cancelFrameWait()
+  // Keep the original frame if another item is chosen while the next one loads.
+  if (!lastFrame.hidden || video.readyState < video.HAVE_CURRENT_DATA || !video.videoWidth) return
+  const scale = Math.min(1, video.clientWidth * devicePixelRatio / video.videoWidth,
+    video.clientHeight * devicePixelRatio / video.videoHeight)
+  lastFrame.width = Math.max(1, Math.round(video.videoWidth * scale))
+  lastFrame.height = Math.max(1, Math.round(video.videoHeight * scale))
+  lastFrame.getContext('2d').drawImage(video, 0, 0, lastFrame.width, lastFrame.height)
+  lastFrame.hidden = false
+}
+
+video.addEventListener('loadeddata', () => {
+  if (lastFrame.hidden) return
+  if (!video.videoWidth) return releaseFrame()
+  // A paused video may already have submitted its only frame.
+  frameTimer = setTimeout(releaseFrame, 500)
+})
 const message = document.querySelector('#status')
 const formats = window.player.formats()
-formats.then(list => { input.accept = ['video/*', ...list].join(',') })
 
 const appTitle = document.title
 let fileName = ''
 let messageTimer
+const panel = document.querySelector('#playlist')
+const panelButton = document.querySelector('#playlist-button')
+const divider = document.querySelector('#divider')
+const mode = document.querySelector('#mode')
+const tracks = document.querySelector('#tracks')
+const count = document.querySelector('#count')
+let items = []
+let current = -1
+let resumeIndex = 0
+let revision = 0
+let listReady
+let idleTimer
+const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
+if (settings.migrated) localStorage.removeItem('playlist-mode')
+mode.value = settings.playlistMode
+video.volume = settings.volume / 100
+video.muted = settings.muted
+video.loop = settings.repeat
+if (settings.playlistWidth) panel.style.setProperty('--panel-width', settings.playlistWidth + 'px')
+video.addEventListener('volumechange', () => {
+  window.player.saveSettings({ volume: video.volume * 100, muted: video.muted })
+})
+
+function showControls() {
+  clearTimeout(idleTimer)
+  document.body.classList.remove('idle')
+  if (!video.paused) idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500)
+}
+
+window.addEventListener('pointermove', showControls)
+video.addEventListener('pause', showControls)
+video.addEventListener('playing', showControls)
+
+function highlight(scroll = true) {
+  count.textContent = current >= 0 ? (current + 1) + ' / ' + items.length : items.length ? items.length + '개' : ''
+  tracks.querySelector('[aria-current]')?.removeAttribute('aria-current')
+  const row = tracks.children[current]
+  if (row) {
+    row.setAttribute('aria-current', 'true')
+    if (scroll && !panel.hidden) row.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+function selectTrack(index) {
+  if (!items[index]) return
+  current = index
+  if (tracks.contains(document.activeElement)) tracks.children[index].focus({ preventScroll: true })
+  highlight()
+  playFile(items[index], items[index].url, true)
+}
+
+function nextIndex() {
+  return current < 0 ? resumeIndex : current + 1
+}
+
+function previousIndex() {
+  return current < 0 ? resumeIndex - 1 : current - 1
+}
+
+function removeTrack(item) {
+  const index = items.indexOf(item)
+  if (index < 0) return
+  // Keep the media source intact, including when its own row is removed.
+  if (index === current) {
+    resumeIndex = index
+    current = -1
+  } else if (index < current) {
+    current--
+  } else if (current < 0 && index < resumeIndex) {
+    resumeIndex--
+  }
+  items.splice(index, 1)
+  if (!items.length) return clearList('여기에 동영상을 끌어 놓아 추가하세요.')
+  renderList(false)
+  tracks.children[Math.min(index, items.length - 1)].focus()
+}
+
+tracks.addEventListener('keydown', event => {
+  if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+  const row = event.target.closest('button')
+  if (!row || panel.hidden || reorder || event.repeat) return
+  event.preventDefault()
+  removeTrack(items[Number(row.dataset.number) - 1])
+})
+
+function clearList(text) {
+  cancelReorder()
+  items = []
+  current = -1
+  resumeIndex = 0
+  count.textContent = ''
+  const note = document.createElement('p')
+  note.textContent = text
+  tracks.replaceChildren(note)
+}
+
+function renderList(scroll = true) {
+  cancelReorder()
+  const rows = document.createDocumentFragment()
+  items.forEach(({ name }, index) => {
+    const row = document.createElement('button')
+    row.dataset.number = index + 1
+    row.title = name
+    const label = document.createElement('span')
+    label.textContent = name
+    row.append(label)
+    row.addEventListener('click', () => selectTrack(index))
+    rows.append(row)
+  })
+  tracks.replaceChildren(rows)
+  highlight(scroll)
+}
+
+let reorder
+let scrollFrame
+let draggedRow
+
+function cancelReorder() {
+  if (!reorder) return
+  const { row, marker, id } = reorder
+  reorder = null
+  cancelAnimationFrame(scrollFrame)
+  row.classList.remove('moving')
+  marker?.removeAttribute('data-insert')
+  if (row.hasPointerCapture(id)) row.releasePointerCapture(id)
+}
+
+function markPosition() {
+  const { x, y } = reorder
+  const bounds = tracks.getBoundingClientRect()
+  const inside = x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom
+  const target = inside && document.elementFromPoint(x, y)?.closest('#tracks button')
+  const row = target || (inside && tracks.lastElementChild)
+  reorder.marker?.removeAttribute('data-insert')
+  reorder.marker = null
+  reorder.slot = null
+  if (!row) return
+  const rect = row.getBoundingClientRect()
+  const after = y >= rect.top + rect.height / 2
+  reorder.slot = Number(row.dataset.number) - (after ? 0 : 1)
+  reorder.marker = row
+  row.dataset.insert = after ? 'after' : 'before'
+  const speed = y < bounds.top + 26 ? -8 : y > bounds.bottom - 26 ? 8 : 0
+  if (speed && tracks.scrollHeight > tracks.clientHeight) {
+    scrollFrame = requestAnimationFrame(() => {
+      const previous = tracks.scrollTop
+      tracks.scrollTop += speed
+      if (tracks.scrollTop !== previous) markPosition()
+    })
+  }
+}
+
+tracks.addEventListener('pointerdown', event => {
+  draggedRow = null
+  const row = event.target.closest('button')
+  if (!row || event.button !== 0 || !event.isPrimary || items.length < 2) return
+  reorder = { row, id: event.pointerId, x: event.clientX, y: event.clientY, active: false }
+  row.setPointerCapture(event.pointerId)
+})
+
+tracks.addEventListener('pointermove', event => {
+  if (!reorder || event.pointerId !== reorder.id) return
+  if (!reorder.active) {
+    if (Math.hypot(event.clientX - reorder.x, event.clientY - reorder.y) < 5) return
+    reorder.active = true
+    draggedRow = reorder.row
+    reorder.row.classList.add('moving')
+  }
+  reorder.x = event.clientX
+  reorder.y = event.clientY
+  cancelAnimationFrame(scrollFrame)
+  markPosition()
+})
+
+tracks.addEventListener('pointerup', event => {
+  if (!reorder || event.pointerId !== reorder.id) return
+  const { active, row, slot } = reorder
+  cancelReorder()
+  if (!active) return
+  const from = Number(row.dataset.number) - 1
+  if (slot == null || slot === from || slot === from + 1) return
+  const playing = items[current]
+  const [moved] = items.splice(from, 1)
+  items.splice(slot > from ? slot - 1 : slot, 0, moved)
+  current = items.indexOf(playing)
+  renderList(false)
+})
+tracks.addEventListener('click', event => {
+  if (event.detail && draggedRow?.contains(event.target)) event.stopPropagation()
+  draggedRow = null
+}, true)
+tracks.addEventListener('lostpointercapture', cancelReorder)
+tracks.addEventListener('pointercancel', cancelReorder)
+window.addEventListener('blur', cancelReorder)
+
+function rebuildList() {
+  listReady = loadList()
+}
+
+async function loadList() {
+  const token = ++revision
+  if (mode.value === 'off' || !fileName || video.src.startsWith('blob:')) {
+    return clearList('여기에 동영상을 끌어 놓아 추가하세요.')
+  }
+  clearList('재생목록을 불러오는 중…')
+  try {
+    const result = await window.player.playlist(fileName, mode.value, video.src)
+    if (token !== revision) return
+    if (!result.length) return clearList('목록에 추가할 영상이 없습니다.')
+    items = result
+    current = items.findIndex(item => item.name === fileName)
+    renderList()
+    if (video.ended && !video.loop) selectTrack(current + 1)
+  } catch {
+    if (token === revision) clearList('폴더를 읽을 수 없습니다.')
+  }
+}
+
+function changeMode(value) {
+  mode.value = value
+  window.player.saveSettings({ playlistMode: value })
+  rebuildList()
+}
+
+mode.addEventListener('change', () => changeMode(mode.value))
+function togglePlaylist() {
+  cancelReorder()
+  panel.hidden = !panel.hidden
+  panelButton.setAttribute('aria-expanded', String(!panel.hidden))
+  if (!panel.hidden) highlight()
+  showControls()
+}
+
+panelButton.addEventListener('click', togglePlaylist)
+document.querySelector('#close-playlist').addEventListener('click', togglePlaylist)
+divider.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return
+  event.preventDefault()
+  divider.setPointerCapture(event.pointerId)
+})
+divider.addEventListener('pointermove', event => {
+  if (!divider.hasPointerCapture(event.pointerId)) return
+  const width = Math.max(210, Math.min(600, innerWidth * 0.45, innerWidth - event.clientX))
+  panel.style.setProperty('--panel-width', Math.round(width) + 'px')
+})
+divider.addEventListener('lostpointercapture', () => {
+  window.player.saveSettings({ playlistWidth: panel.offsetWidth })
+})
+video.addEventListener('ended', () => {
+  if (!video.loop) selectTrack(nextIndex())
+})
+rebuildList()
 
 function showMessage(text) {
   clearTimeout(messageTimer)
@@ -15,6 +300,7 @@ function showMessage(text) {
 }
 
 window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && reorder) cancelReorder()
   if (event.ctrlKey && event.shiftKey && event.code === 'KeyD') {
     event.preventDefault()
     if (!event.repeat) window.player.openDefaultApps()
@@ -30,54 +316,134 @@ window.addEventListener('keydown', event => {
     return
   }
 
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') {
-    event.preventDefault()
-    if (!event.repeat) input.click()
-  }
 }, { capture: true })
+
+window.addEventListener('contextmenu', async event => {
+  event.preventDefault()
+  playerMenu.close()
+  const row = event.target.closest('#tracks button')
+  if (row) {
+    const item = items[Number(row.dataset.number) - 1]
+    row.focus({ preventScroll: true })
+    if (await window.player.showTrackMenu()) removeTrack(item)
+    return
+  }
+  const hasVideo = Boolean(video.src && !video.error)
+  const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
+  playerMenu.open(event, [
+    ['파일', [
+      { label: '열기', key: mod + 'O', command: 'open' },
+      { label: '닫기', key: mod + 'W', command: 'close', disabled: !hasVideo }
+    ]],
+    ['재생', [
+      { label: '재생/일시정지', key: 'Space', command: 'play-pause', disabled: !hasVideo },
+      { label: '반복재생', key: mod + 'L', command: 'loop', checked: video.loop }
+    ]],
+    ['재생목록', [
+      { label: '재생목록 표시/숨기기', key: mod + 'P', command: 'playlist' },
+      { label: '이전 파일', key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
+      { label: '다음 파일', key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
+      ...Array.from(mode.options, option => ({
+        label: option.text, command: 'mode-' + option.value, checked: option.selected, radio: true
+      }))
+    ]]
+  ], runCommand)
+}, true)
+
+window.player.onCommand(runCommand)
+async function runCommand(name) {
+  playerMenu.close()
+  if (name === 'open') return window.player.chooseVideo()
+  if (name === 'playlist') return togglePlaylist()
+  if (name === 'previous') return selectTrack(previousIndex())
+  if (name === 'next') return selectTrack(nextIndex())
+  if (name.startsWith('mode-')) return changeMode(name.slice(5))
+  if (name === 'close' && video.src) {
+    releaseFrame()
+    video.pause()
+    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
+    video.removeAttribute('src')
+    video.load()
+    fileName = ''
+    rebuildList()
+    document.title = appTitle
+    showMessage('')
+  } else if (name === 'loop') {
+    video.loop = !video.loop
+    window.player.saveSettings({ repeat: video.loop })
+    showMessage(video.loop ? '반복재생 켜짐' : '반복재생 꺼짐')
+  } else if (name === 'play-pause' && video.src && !video.error) {
+    if (!video.paused) return video.pause()
+    try {
+      await video.play()
+    } catch (error) {
+      if (error.name !== 'AbortError') showMessage('동영상을 재생할 수 없습니다.')
+    }
+  }
+}
 
 video.addEventListener('playing', () => {
   window.player.playing(fileName)
   showMessage('')
 })
 
-input.addEventListener('change', () => {
-  const file = input.files[0]
-  input.value = ''
-  if (file) playFile(file)
-})
-
 window.addEventListener('dragover', event => {
   event.preventDefault()
   if (!event.dataTransfer.types.includes('Files')) return
   event.dataTransfer.dropEffect = 'copy'
-  document.body.classList.add('dragging')
+  document.body.dataset.drop = panel.contains(event.target) ? 'playlist' : 'video'
 })
 
 window.addEventListener('dragleave', event => {
-  if (!event.relatedTarget) document.body.classList.remove('dragging')
+  if (!event.relatedTarget) delete document.body.dataset.drop
 })
 
 window.addEventListener('drop', async event => {
   event.preventDefault()
-  document.body.classList.remove('dragging')
+  delete document.body.dataset.drop
   const files = Array.from(event.dataTransfer.files)
+  if (panel.contains(event.target)) {
+    const token = revision
+    const [dropped] = await Promise.all([window.player.playlistDrop(files), listReady])
+    if (token !== revision) return
+    if (!dropped.length) return showMessage('동영상 파일을 놓아 주세요.')
+    const key = url => window.player.windows ? url.toLowerCase() : url
+    const known = new Set(items.map(item => key(item.url)))
+    const previous = items.length
+    for (const item of dropped) {
+      if (known.has(key(item.url))) continue
+      known.add(key(item.url))
+      if (key(item.url) === key(video.src)) current = items.length
+      items.push(item)
+    }
+    if (previous === items.length) return showMessage('이미 재생목록에 있는 영상입니다.')
+    renderList()
+    tracks.children[previous].scrollIntoView({ block: 'nearest' })
+    return
+  }
   const extensions = await formats
   const file = files.find(file =>
     file.type.startsWith('video/') || extensions.some(ext => file.name.toLowerCase().endsWith(ext))
   )
-  if (file) playFile(file)
-  else showMessage('동영상 파일을 놓아 주세요.')
+  if (!file) return showMessage('동영상 파일을 놓아 주세요.')
+  if (!window.player.drop(file)) playFile(file)
 })
 
 window.player.onOpen(({ name, url }) => playFile({ name }, url))
 
-async function playFile(file, url) {
-  if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
-  fileName = file.name
-  document.title = `${fileName} - ${appTitle}`
-  showMessage('')
-  video.src = url || URL.createObjectURL(file)
+async function playFile(file, url, fromList = false) {
+  if (!fromList || video.src !== url || video.error) {
+    holdFrame()
+    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
+    fileName = file.name
+    document.title = `${fileName} - ${appTitle}`
+    showMessage('')
+    video.src = url || URL.createObjectURL(file)
+    if (!lastFrame.hidden) {
+      frameRequest = video.requestVideoFrameCallback(releaseFrame)
+    }
+    if (!fromList) rebuildList()
+  }
 
   try {
     await video.play()
@@ -87,6 +453,7 @@ async function playFile(file, url) {
 }
 
 video.addEventListener('error', () => {
+  releaseFrame()
   document.title = appTitle
   showMessage('동영상을 재생할 수 없습니다. 파일과 코덱을 확인하세요.')
 })

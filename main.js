@@ -1,31 +1,52 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, screen } = require('electron')
+const { createSettings, restoreBounds, stableBounds } = require('./settings')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
+const playlist = require('./playlist')
 const onPlayback = associations.playbackHandler(require('electron'))
 let pendingVideo
 let player
 let readyToOpen = false
+let videoFolder
+const droppedFolders = new Map()
 
 function openVideo(file) {
   if (!readyToOpen || !player || player.isDestroyed()) {
     if (file) pendingVideo = file
     return
   }
-  if (file) player.webContents.send('open-video', {
-    name: path.basename(file), url: pathToFileURL(file).href
-  })
+  if (file) {
+    droppedFolders.clear()
+    videoFolder = path.dirname(file)
+    player.webContents.send('open-video', {
+      name: path.basename(file), url: pathToFileURL(file).href
+    })
+  }
   if (player.isMinimized()) player.restore()
   player.focus()
 }
 
+async function chooseVideo(window) {
+  const result = await dialog.showOpenDialog(window, {
+    title: '동영상 열기', properties: ['openFile'],
+    filters: [
+      { name: '동영상', extensions: associations.formats.map(ext => ext.slice(1)) },
+      { name: '모든 파일', extensions: ['*'] }
+    ]
+  })
+  if (!result.canceled && !window.isDestroyed()) openVideo(result.filePaths[0])
+}
+
 function createWindow() {
+  const settings = createSettings(app.getPath('userData'))
+  const initial = restoreBounds(settings.bounds, screen)
   const titleWithVersion = title => `${title || 'szPlayer'} v${app.getVersion()}`
   const window = new BrowserWindow({
     title: titleWithVersion('szPlayer'),
     icon: path.join(__dirname, 'assets', 'zerosky.ico'),
-    width: 960,
-    height: 600,
+    ...initial,
+    show: false,
     backgroundColor: '#101216',
     autoHideMenuBar: true,
     webPreferences: {
@@ -36,9 +57,81 @@ function createWindow() {
     }
   })
 
+  window.webContents.ipc.on('settings-init', (event, legacyMode) => {
+    event.returnValue = settings.initialize(legacyMode)
+  })
+  window.webContents.ipc.on('settings-update', (event, values) => {
+    if (event.senderFrame === window.webContents.mainFrame) settings.update(values)
+  })
+
+  // Windows can round the window frame differently at fractional display scales.
+  if (settings.bounds) window.setBounds(initial)
+  if (settings.bounds?.maximized === true) window.maximize()
+  window.show()
+  const opened = window.getNormalBounds()
+  function rememberWindow() {
+    if (window.isMinimized() || window.isFullScreen()) return
+    const bounds = stableBounds(window.getNormalBounds(), opened, initial)
+    settings.setBounds({ ...bounds, maximized: window.isMaximized() })
+  }
+  for (const event of ['resize', 'move', 'maximize', 'unmaximize', 'leave-full-screen']) {
+    window.on(event, rememberWindow)
+  }
+  rememberWindow()
+  window.on('close', () => {
+    rememberWindow()
+    settings.flush()
+  })
+
   window.on('page-title-updated', (event, title) => {
     event.preventDefault()
     window.setTitle(titleWithVersion(title))
+  })
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.key === 'Tab' && !input.alt && !input.control && !input.meta) event.preventDefault()
+    if (input.shift || input.alt) return
+    const shortcut = input.control || input.meta
+    const command = shortcut ? { KeyO: 'open', KeyW: 'close', KeyL: 'loop', KeyP: 'playlist' }[input.code]
+      : { Space: 'play-pause', PageUp: 'previous', PageDown: 'next' }[input.code]
+    if (!command) return
+    event.preventDefault()
+    if (input.type === 'keyDown' && !input.isAutoRepeat) execute(command)
+  })
+
+  function execute(command) {
+    if (command === 'open') return chooseVideo(window)
+    window.webContents.send('player-command', command)
+  }
+
+  window.webContents.ipc.on('dropped-video', (event, file) => {
+    if (event.senderFrame === window.webContents.mainFrame && typeof file === 'string' && path.isAbsolute(file)) {
+      openVideo(file)
+    }
+  })
+
+  window.webContents.ipc.handle('track-menu', event => {
+    if (event.senderFrame !== window.webContents.mainFrame) return false
+    return new Promise(resolve => {
+      Menu.buildFromTemplate([{
+        label: '재생목록에서 삭제', accelerator: 'Delete', click: () => resolve(true)
+      }]).popup({ window, callback: () => resolve(false) })
+    })
+  })
+
+  window.webContents.ipc.on('choose-video', event => {
+    if (event.senderFrame === window.webContents.mainFrame) execute('open')
+  })
+
+  let origin
+  window.webContents.ipc.on('video-drag', (event, action, dx, dy) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    if (action === 'end' || window.isMaximized() || window.isFullScreen()) {
+      origin = null
+    } else if (action === 'start') {
+      origin = window.getPosition()
+    } else if (action === 'move' && origin && Number.isInteger(dx) && Number.isInteger(dy)) {
+      window.setPosition(origin[0] + dx, origin[1] + dy)
+    }
   })
   player = window
   readyToOpen = false
@@ -76,6 +169,22 @@ async function start() {
   }
   await app.whenReady()
   ipcMain.handle('video-formats', () => associations.formats)
+  ipcMain.handle('playlist-drop', (event, files) => {
+    if (event.senderFrame !== player?.webContents.mainFrame || !Array.isArray(files)) return []
+    return files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
+      .map(file => {
+        const url = pathToFileURL(file).href
+        droppedFolders.set(url, path.dirname(file))
+        return { name: path.basename(file), url }
+      })
+  })
+  ipcMain.handle('playlist-files', (event, name, mode, url) => {
+    if (event.senderFrame !== player?.webContents.mainFrame ||
+        typeof name !== 'string' || path.basename(name) !== name || !associations.extension(name)) return []
+    if (droppedFolders.has(url)) videoFolder = droppedFolders.get(url)
+    if (!videoFolder) return []
+    return playlist.listVideos(videoFolder, name, mode)
+  })
   if (app.isPackaged && process.platform === 'win32' &&
       require('node:fs').existsSync(path.resolve(path.dirname(process.execPath), '..', 'Update.exe'))) {
     require('./updates')(require('electron').autoUpdater, process.argv)

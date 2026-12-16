@@ -1,0 +1,95 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const { modes } = require('./playlist')
+
+function playback(values, previous) {
+  const result = { ...previous }
+  if (Number.isInteger(values?.playlistWidth) && values.playlistWidth >= 210 && values.playlistWidth <= 600) {
+    result.playlistWidth = values.playlistWidth
+  }
+  if (typeof values?.playlistMode === 'string' && Object.hasOwn(modes, values.playlistMode)) {
+    result.playlistMode = values.playlistMode
+  }
+  if (Number.isFinite(values?.volume) && values.volume >= 0 && values.volume <= 100) {
+    result.volume = Math.round(values.volume * 100) / 100
+  }
+  for (const key of ['muted', 'repeat']) {
+    if (typeof values?.[key] === 'boolean') result[key] = values[key]
+  }
+  return result
+}
+
+function restoreBounds(saved, screen) {
+  const valid = n => Number.isInteger(n) && Math.abs(n) < 100000
+  const positioned = valid(saved?.x) && valid(saved?.y)
+  const area = positioned
+    ? screen.getDisplayNearestPoint({ x: saved.x, y: saved.y }).workArea
+    : screen.getPrimaryDisplay().workArea
+  const width = Math.min(area.width, valid(saved?.width) && saved.width > 0 ? saved.width : 960)
+  const height = Math.min(area.height, valid(saved?.height) && saved.height > 0 ? saved.height : 600)
+  if (!positioned) return { width, height }
+  return {
+    width, height,
+    x: Math.max(area.x, Math.min(saved.x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(saved.y, area.y + area.height - height))
+  }
+}
+
+function stableBounds(bounds, opened, initial) {
+  const result = { ...bounds }
+  for (const key of ['x', 'y', 'width', 'height']) {
+    if (bounds[key] === opened[key] && initial[key] !== undefined) result[key] = initial[key]
+  }
+  return result
+}
+
+function createSettings(directory) {
+  const file = path.join(directory, 'settings.json')
+  let saved
+  try {
+    saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Cannot read settings:', error.message)
+  }
+  let options = playback(saved, { volume: 100, muted: false, repeat: false })
+  let bounds = saved?.window
+  let timer
+
+  function flush() {
+    clearTimeout(timer)
+    const temp = file + '.' + process.pid + '.tmp'
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ ...options, window: bounds }, null, 2) + '\n')
+      fs.renameSync(temp, file)
+    } catch (error) {
+      console.warn('Cannot save settings:', error.message)
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer)
+    timer = setTimeout(flush, 300)
+  }
+
+  return {
+    get bounds() { return bounds },
+    initialize(legacyMode) {
+      if (!options.playlistMode) {
+        options = playback({ playlistMode: legacyMode }, { ...options, playlistMode: 'off' })
+        schedule()
+      }
+      return { ...options, migrated: saved?.playlistMode === options.playlistMode }
+    },
+    update(values) {
+      options = playback(values, options)
+      schedule()
+    },
+    setBounds(value) {
+      bounds = value
+      schedule()
+    },
+    flush
+  }
+}
+
+module.exports = { createSettings, restoreBounds, stableBounds }

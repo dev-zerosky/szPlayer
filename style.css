@@ -1,6 +1,7 @@
-body.dragging::after {
+body[data-drop="video"] #screen::after,
+body[data-drop="playlist"] #playlist::after {
   content: '여기에 동영상을 놓으세요';
-  position: fixed;
+  position: absolute;
   inset: 8px;
   display: grid;
   place-items: center;
@@ -11,7 +12,14 @@ body.dragging::after {
   pointer-events: none;
 }
 
+body[data-drop="playlist"] #playlist::after {
+  content: '재생목록에 추가';
+  font-size: 16px;
+}
+
 body {
+  display: flex;
+  overflow: hidden;
   margin: 0;
   height: 100vh;
   background: #101216;
@@ -19,8 +27,16 @@ body {
   font: 14px system-ui, sans-serif;
 }
 
+#screen {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: black;
+}
+
 #status:not(:empty) {
-  position: fixed;
+  position: absolute;
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
@@ -35,4 +51,147 @@ video {
   width: 100%;
   height: 100%;
   background: black;
+}
+
+video:focus {
+  outline: none;
+}
+
+#last-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  background: black;
+}
+
+video::-webkit-media-controls-panel {
+  padding-right: 48px;
+}
+
+button, select {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+
+#playlist-button {
+  position: absolute;
+  right: 9px;
+  bottom: 27px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  transition: opacity .2s;
+}
+
+body.idle #playlist-button:not(:hover) {
+  opacity: 0;
+}
+
+#playlist-button:hover, #playlist-button[aria-expanded="true"] {
+  background: #253638;
+  color: #91dfcf;
+}
+
+#playlist:not([hidden]) {
+  position: relative;
+  flex: none;
+  width: min(45vw, clamp(210px, var(--panel-width, min(32vw, 350px)), 600px));
+  box-sizing: border-box;
+  background: #15191f;
+  color: #f4f6fa;
+  border-left: 1px solid #ffffff26;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#divider {
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+#divider:hover, #divider:active { box-shadow: inset 2px 0 #91dfcf; }
+#playlist header { flex-wrap: wrap; }
+#mode { min-width: 0; width: 100%; text-overflow: ellipsis; }
+
+#playlist header { display: flex; align-items: center; gap: 10px; padding-left: 5px; }
+#playlist strong { font-size: 16px; }
+#count { color: #91dfcf; font-size: 12px; }
+#playlist header button { margin-left: auto; font-size: 22px; line-height: 28px; }
+#mode { background: #252c36; padding: 9px; border-radius: 7px; }
+#tracks { overflow: auto; flex: 1; scrollbar-width: thin; scrollbar-color: #475360 transparent; }
+#tracks p { text-align: center; color: #aab6c6; padding: 15px 0; }
+#tracks button {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  padding: 10px 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+#tracks button::before { content: attr(data-number); min-width: 22px; text-align: center; opacity: .65; }
+#tracks span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#tracks button:hover { background: #ffffff0e; }
+#tracks button:focus { outline: none; box-shadow: inset 0 0 0 1px #91dfcf88; }
+#tracks [aria-current] { background: #91dfcf1c; color: #91dfcf; }
+#tracks [aria-current]::before { content: '▶'; opacity: 1; }
+#tracks button.moving { cursor: grabbing; opacity: .55; }
+#tracks [data-insert="before"] { box-shadow: inset 0 2px #91dfcf; }
+#tracks [data-insert="after"] { box-shadow: inset 0 -2px #91dfcf; }
+
+.context-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  box-sizing: border-box;
+  max-width: 100vw;
+  max-height: 100vh;
+  overflow: auto;
+  color: #f4f6fa;
+  background: #1c2027;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  box-shadow: 0 6px 24px #0007;
+  font: 13px system-ui, sans-serif;
+}
+.context-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  position: relative;
+  width: 100%;
+  padding: 0 14px 0 29px;
+  min-height: 33px;
+  border-radius: 5px;
+  text-align: left;
+  outline: none;
+}
+.context-menu kbd { font: inherit; color: #b8c4d4; white-space: nowrap; }
+.context-menu [aria-haspopup] { min-width: 148px; }
+.context-menu [aria-haspopup] kbd { font-size: 19px; }
+.context-menu button:disabled { opacity: .45; cursor: default; }
+.context-menu button:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #ffffff12; }
+.context-menu [aria-checked="true"]::before { content: '✓'; position: absolute; left: 10px; color: #91dfcf; }
+.context-menu [role="menuitemradio"][aria-checked="true"]::before { content: '●'; font-size: 10px; }
+.context-menu [role="menuitem"] + [role="menuitemradio"] {
+  border-top: 1px solid #ffffff26;
+  margin-top: 3px;
+  padding-top: 3px;
 }

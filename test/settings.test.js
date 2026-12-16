@@ -1,0 +1,40 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { createSettings, restoreBounds, stableBounds } = require('../settings')
+
+test('migrate playlist preference once and restore settings', t => {
+  const dir = fs.mkdtempSync(path.join(__dirname, 'settings-'))
+  t.after(() => {
+    fs.unlinkSync(path.join(dir, 'settings.json'))
+    fs.rmdirSync(dir)
+  })
+  const store = createSettings(dir)
+  assert.equal(store.initialize('similar').playlistMode, 'similar')
+  store.update({ playlistMode: 'folder', volume: 0, muted: true, repeat: true })
+  store.update({ volume: -1, playlistMode: 'invalid', muted: 'false' })
+  const bounds = { x: -720, y: 0, width: 720, height: 450, maximized: true }
+  store.setBounds(bounds)
+  store.flush()
+  const restored = createSettings(dir)
+  assert.deepEqual(restored.initialize('off'), {
+    playlistMode: 'folder', volume: 0, muted: true, repeat: true, migrated: true
+  })
+  assert.deepEqual(restored.bounds, bounds)
+})
+
+test('preserve saved dimensions across display rounding and allow user resizing', () => {
+  const initial = { x: 70, y: 90, width: 721, height: 451 }
+  const opened = { ...initial, width: 727, height: 456 }
+  assert.deepEqual(stableBounds(opened, opened, initial), initial)
+  assert.deepEqual(stableBounds({ ...opened, width: 800, x: 120 }, opened, initial),
+    { ...initial, width: 800, x: 120 })
+})
+
+test('bring a window on a disconnected monitor back to the visible work area', () => {
+  const workArea = { x: 0, y: 0, width: 1280, height: 720 }
+  const screen = { getDisplayNearestPoint: () => ({ workArea }) }
+  assert.deepEqual(restoreBounds({ x: -2000, y: 850, width: 1600, height: 500 }, screen),
+    { x: 0, y: 220, width: 1280, height: 500 })
+})

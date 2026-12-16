@@ -5,11 +5,32 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src blob: 'self'; object-src 'none'">
     <title>szPlayer</title>
     <link rel="stylesheet" href="style.css">
+    <script src="context-menu.js" defer></script>
     <script src="renderer.js" defer></script>
   </head>
   <body>
-    <input type="file" accept="video/*" hidden>
-    <video controls aria-label="동영상 플레이어"></video>
-    <span id="status" role="status"></span>
+    <main id="screen">
+      <video controls aria-label="동영상 플레이어"></video>
+      <canvas id="last-frame" hidden aria-hidden="true"></canvas>
+      <button id="playlist-button" aria-controls="playlist" aria-expanded="false" aria-label="재생목록" title="재생목록 (Ctrl+P)">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M2 4h20v2H2zm0 6h12v2H2zm0 6h10v2H2zm14-6 7 5-7 5z"/>
+        </svg>
+      </button>
+      <span id="status" role="status"></span>
+    </main>
+    <section id="playlist" hidden aria-label="재생목록">
+      <div id="divider" role="separator" aria-orientation="vertical" title="드래그하여 너비 조절"></div>
+      <header>
+        <strong>재생목록</strong><span id="count"></span>
+        <button id="close-playlist" aria-label="재생목록 닫기">×</button>
+      </header>
+      <select id="mode" aria-label="재생목록 생성 방식">
+        <option value="off">재생목록 만들지 않음</option>
+        <option value="similar">비슷한 파일만 재생목록에 자동 추가</option>
+        <option value="folder">폴더 내 모든 동영상 추가</option>
+      </select>
+      <div id="tracks"></div>
+    </section>
   </body>
 </html>
