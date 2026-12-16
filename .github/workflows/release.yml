@@ -20,27 +20,18 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag mismatch' }
-      - name: Verify published 0.1.12 installer
-        if: github.ref_name == 'v0.1.13'
-        shell: pwsh
-        run: |
-          $dir = New-Item -ItemType Directory -Force dist/squirrel/0.1.12
-          $exe = Join-Path $dir.FullName 'szPlayerSetup.exe'
-          Invoke-WebRequest 'https://github.com/dev-zerosky/szPlayer/releases/download/v0.1.12/szPlayerSetup.exe' -OutFile $exe
-          if ((Get-FileHash $exe).Hash -ne '5b7b6f5dc833f6ea4b0032be7c152c29039a36aba14d2e6e56aa4b19afbd9071') { throw 'Unexpected installer hash' }
       - run: npm ci --no-fund --no-audit
       - run: node node_modules/electron/install.js
       - run: node --test "test/*.test.js"
       - run: dotnet tool install vpk --version 1.2.161 --tool-path .runtime/tools
-      - name: Build and verify both update feeds
+      - name: Build and verify Velopack package
         shell: pwsh
         run: |
           $env:Path = "$PWD\.runtime\tools;$env:Path"
           npm run dist:win
-      - name: Install 0.1.12, update, restart twice and verify file association
-        if: github.ref_name == 'v0.1.13'
+      - name: Verify clean installation, restart and file association
         shell: pwsh
-        run: ./test/windows-migration.ps1 -DisposableGuest
+        run: ./test/windows-install.ps1 -DisposableGuest
       - name: Publish verified files
         shell: pwsh
         env:
@@ -51,4 +42,36 @@ jobs:
           node verify-release.js
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$dir/szplayer-win-Setup.exe" "$dir/szPlayerSetup.exe"
-          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes "Windows x64. Download szPlayerSetup.exe for installation. Automatic updates now use Velopack. The RELEASES feed supports existing Squirrel installations." "$dir/szPlayerSetup.exe" "$dir/RELEASES" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes "Windows x64 · Velopack. 0.1.12 이하 사용자는 기존 버전을 제거한 후 szPlayerSetup.exe를 설치하세요. 자동 전환은 지원하지 않습니다. If using 0.1.12 or earlier, uninstall it first and run szPlayerSetup.exe. Future updates use Velopack." "$dir/szPlayerSetup.exe" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
+      - name: Verify public downloads
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download"
+          foreach ($name in @('releases.win.json', 'szPlayerSetup.exe', "szplayer-$version-full.nupkg")) {
+            $dest = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest "$base/$name" -OutFile $dest -MaximumRetryCount 3 -RetryIntervalSec 5
+            if ((Get-FileHash $dest).Hash -ne (Get-FileHash "dist/velopack/$version/$name").Hash) {
+              throw "Public download mismatch for $name"
+            }
+          }
+      - name: Retire previous Squirrel releases and retain their source tags
+        if: github.ref == 'refs/tags/v0.1.13' && github.repository == 'dev-zerosky/szPlayer'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $latest = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
+          if ($latest.tag_name -ne 'v0.1.13' -or $latest.assets.name -contains 'RELEASES') { throw 'Unexpected latest release' }
+          $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($old in $releases) {
+            if ($old.draft -or $old.prerelease -or $old.tag_name -notmatch '^v0\.1\.(4|6|7|8|9|10|12)$') { continue }
+            $names = $old.assets.name
+            $version = $old.tag_name.Substring(1)
+            if ($names -notcontains 'RELEASES' -or $names -notcontains "szplayer-$version-full.nupkg" -or $names -contains 'releases.win.json') { continue }
+            Write-Host "Retiring $($old.tag_name)"
+            gh api --method DELETE "repos/$repo/releases/$($old.id)"
+            if ($LASTEXITCODE) { exit 1 }
+          }

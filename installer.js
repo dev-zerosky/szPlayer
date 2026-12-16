@@ -13,8 +13,7 @@ const cli = local ? '.runtime/dotnet/dotnet.exe' : 'vpk'
 const prefix = local ? [dll] : []
 const build = execFileSync(cli, [...prefix, '--help'], { encoding: 'utf8' })
 if (!build.includes(dependencies.velopack)) throw new Error('Install vpk ' + dependencies.velopack)
-// Leave channel unset so Squirrel.Windows clients also get RELEASES.
-execFileSync(cli, [...prefix, 'pack', '--packId', name, '--packVersion', version,
+execFileSync(cli, [...prefix, 'pack', '--channel', 'win', '--packId', name, '--packVersion', version,
   '--runtime', 'win-x64', '--packTitle', productName, '--packAuthors', author, '--packDir', appDirectory,
   '--mainExe', productName + '.exe', '--icon', 'assets/zerosky.ico',
   '--outputDir', path.join('dist', 'velopack', version), '--delta', 'None',

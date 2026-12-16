@@ -12,9 +12,9 @@ An Electron video player for Windows that plays local files and files on network
 | --- | --- |
 | Platform | Windows x64 |
 | Installation | Download and run `szPlayerSetup.exe` using the link above. |
-| Update checks | Since 0.1.1, the installed app checks GitHub Releases at startup and every four hours. |
+| Update checks | Since 0.1.13, the installed app checks GitHub Releases at startup and every four hours. |
 | Updates | Updates download in the background and take effect on the next launch. |
-| Upgrading from 0.1.0 | Run the latest installer manually once. |
+| Version 0.1.12 or earlier | Automatic migration is unavailable. Uninstall the old version, then run the latest installer. |
 
 ## Quick start
 

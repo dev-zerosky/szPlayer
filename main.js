@@ -287,12 +287,6 @@ function createWindow(pendingVideo) {
 
 async function start() {
   if (app.isPackaged && process.platform === 'win32') {
-    // Squirrel still calls the incoming executable during the transition.
-    if (process.argv[1] === '--squirrel-obsolete') return app.quit()
-    if (process.argv[1] === '--squirrel-updated') {
-      await associations.register(process.execPath).catch(console.warn)
-      return app.quit()
-    }
     require('velopack').VelopackApp.build()
       .onBeforeUninstallFastCallback(associations.unregisterSync)
       .run()

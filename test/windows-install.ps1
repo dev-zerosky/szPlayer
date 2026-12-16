@@ -1,5 +1,4 @@
-# Run only inside a fresh, disposable, Windows VM with an interactive desktop.
-# Uses the installed Squirrel updater directly, without changing the production feed.
+# Run only inside a fresh, disposable Windows VM with an interactive desktop.
 param([Parameter(Mandatory)][switch]$DisposableGuest)
 $ErrorActionPreference = 'Stop'
 if (!$DisposableGuest -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable Windows guest required' }
@@ -7,11 +6,8 @@ $root = Join-Path $env:LOCALAPPDATA 'szplayer'
 if (Test-Path $root) { throw 'Existing installation detected' }
 if (Get-Process szPlayer -ErrorAction SilentlyContinue) { throw 'Player already running' }
 $dist = Join-Path $PSScriptRoot '..\dist'
-$setup = Join-Path $dist 'squirrel\0.1.12\szPlayerSetup.exe'
-$feed = (Resolve-Path (Join-Path $dist 'velopack\0.1.13')).Path
-$archive = Join-Path $feed 'szplayer-0.1.13-full.nupkg'
-$asset = (Get-Content "$feed\releases.win.json" -Raw | ConvertFrom-Json).Assets | Where-Object FileName -eq 'szplayer-0.1.13-full.nupkg'
-if ((Get-FileHash $archive).Hash -ne $asset.SHA256) { throw 'Bad package checksum' }
+$version = (Get-Content (Join-Path $PSScriptRoot '../package.json') -Raw | ConvertFrom-Json).version
+$setup = Join-Path $dist "velopack/$version/szplayer-win-Setup.exe"
 function Wait-PlayerWindow($version) {
   $deadline = (Get-Date).AddSeconds(90)
   do {
@@ -31,18 +27,20 @@ function Invoke-GuestProcess($file, $arguments) {
   if (!$proc.WaitForExit(180000) -or $proc.ExitCode -ne 0) { throw "Failed to run $file" }
 }
 Invoke-GuestProcess $setup '--silent'
-if (!(Get-Process szPlayer -ErrorAction SilentlyContinue)) { Start-Process "$root\szPlayer.exe" }
-$old = Wait-PlayerWindow '0.1.12'
-Start-Sleep -Seconds 5
-Invoke-GuestProcess "$root\Update.exe" ('--update "' + $feed + '"')
-Close-PlayerWindow $old
-Start-Process "$root\szPlayer.exe"
-$new = Wait-PlayerWindow '0.1.13'
-if ($new.Path -ne "$root\current\szPlayer.exe") { throw 'Velopack migration incomplete' }
-Start-Sleep -Seconds 5
-$command = (Get-Item 'HKCU:\Software\Classes\szPlayer.Video\shell\open\command').GetValue('')
-if ($command -ne ('"' + $new.Path + '" -- "%1"')) { throw "Stale association $command" }
-Close-PlayerWindow $new
-Start-Process "$root\szPlayer.exe"
-Close-PlayerWindow (Wait-PlayerWindow '0.1.13')
-Write-Host 'PASS: Squirrel install, local update, Velopack restart and file registration'
+$exe = Join-Path $root 'current\szPlayer.exe'
+if (!(Test-Path $exe) -or !(Test-Path "$root\Update.exe")) { throw 'Incomplete installation' }
+if (!(Get-Process szPlayer -ErrorAction SilentlyContinue)) { Start-Process $exe }
+$first = Wait-PlayerWindow $version
+if ($first.Path -ne $exe) { throw 'Unexpected installation path' }
+$key = 'HKCU:\Software\Classes\szPlayer.Video\shell\open\command'
+$deadline = (Get-Date).AddSeconds(30)
+do {
+  $command = (Get-Item $key -ErrorAction SilentlyContinue)?.GetValue('')
+  if ($command -eq ('"' + $exe + '" -- "%1"')) { break }
+  Start-Sleep -Milliseconds 500
+} until ((Get-Date) -gt $deadline)
+if ($command -ne ('"' + $exe + '" -- "%1"')) { throw 'Incorrect file registration' }
+Close-PlayerWindow $first
+Start-Process $exe
+Close-PlayerWindow (Wait-PlayerWindow $version)
+Write-Host 'PASS: Velopack installation, launch, file registration and restart'
