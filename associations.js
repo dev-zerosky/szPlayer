@@ -24,7 +24,9 @@ function extension(name) {
 }
 
 function videoArgument(args) {
-  return args.find(arg => /^[a-z]:[\\/]/i.test(arg) && extension(arg))
+  const drive = /^[a-z]:[\\/]/i
+  const share = /^\\\\(?!\.{1,2}\\)[^\\/:*?"<>|]+\\[^\\/:*?"<>|]+\\.+/
+  return args.find(arg => (drive.test(arg) || share.test(arg)) && extension(arg))
 }
 
 async function register(exe, write = reg) {

@@ -4,6 +4,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
 const playlist = require('./playlist')
+const locales = require('./locales.json')
 const onPlayback = associations.playbackHandler(require('electron'))
 let pendingVideo
 let player
@@ -27,19 +28,19 @@ function openVideo(file) {
   player.focus()
 }
 
-async function chooseVideo(window) {
+async function chooseVideo(window, t) {
   const result = await dialog.showOpenDialog(window, {
-    title: '동영상 열기', properties: ['openFile'],
+    title: t.openVideo, properties: ['openFile'],
     filters: [
-      { name: '동영상', extensions: associations.formats.map(ext => ext.slice(1)) },
-      { name: '모든 파일', extensions: ['*'] }
+      { name: t.videos, extensions: associations.formats.map(ext => ext.slice(1)) },
+      { name: t.all, extensions: ['*'] }
     ]
   })
   if (!result.canceled && !window.isDestroyed()) openVideo(result.filePaths[0])
 }
 
 function createWindow() {
-  const settings = createSettings(app.getPath('userData'))
+  const settings = createSettings(app.getPath('userData'), app.getPreferredSystemLanguages()[0] || app.getLocale())
   const initial = restoreBounds(settings.bounds, screen)
   const titleWithVersion = title => `${title || 'szPlayer'} v${app.getVersion()}`
   const window = new BrowserWindow({
@@ -58,7 +59,7 @@ function createWindow() {
   })
 
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
-    event.returnValue = settings.initialize(legacyMode)
+    event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales }
   })
   window.webContents.ipc.on('settings-update', (event, values) => {
     if (event.senderFrame === window.webContents.mainFrame) settings.update(values)
@@ -99,7 +100,7 @@ function createWindow() {
   })
 
   function execute(command) {
-    if (command === 'open') return chooseVideo(window)
+    if (command === 'open') return chooseVideo(window, locales[settings.language])
     window.webContents.send('player-command', command)
   }
 
@@ -113,13 +114,31 @@ function createWindow() {
     if (event.senderFrame !== window.webContents.mainFrame) return false
     return new Promise(resolve => {
       Menu.buildFromTemplate([{
-        label: '재생목록에서 삭제', accelerator: 'Delete', click: () => resolve(true)
+        label: locales[settings.language].remove, accelerator: 'Delete', click: () => resolve(true)
       }]).popup({ window, callback: () => resolve(false) })
     })
   })
 
   window.webContents.ipc.on('choose-video', event => {
     if (event.senderFrame === window.webContents.mainFrame) execute('open')
+  })
+
+  window.webContents.ipc.on('resize-player', (event, width, height) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    if (width === undefined && height === undefined) return window.maximize()
+    if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 65535)) return
+    if (window.isMaximized()) window.unmaximize()
+    const bounds = window.getBounds()
+    const content = window.getContentBounds()
+    const area = screen.getDisplayMatching(bounds).workArea
+    // Preserve the requested video size even if the frame extends beyond the display.
+    width += bounds.width - content.width
+    height += bounds.height - content.height
+    window.setBounds({
+      width, height,
+      x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)),
+      y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))
+    })
   })
 
   let origin

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('player', {
   saveSettings: values => ipcRenderer.send('settings-update', values),
   showTrackMenu: () => ipcRenderer.invoke('track-menu'),
   chooseVideo: () => ipcRenderer.send('choose-video'),
+  resizePlayer: (width, height) => ipcRenderer.send('resize-player', width, height),
   playlist: (name, mode, url) => ipcRenderer.invoke('playlist-files', name, mode, url),
   playlistDrop: files => ipcRenderer.invoke('playlist-drop', files.map(file => webUtils.getPathForFile(file))),
   windows: process.platform === 'win32',

@@ -17,6 +17,18 @@ test('registers each video type once without overwriting user choices', async ()
   }
 })
 
+test('Explorer can open UNC videos at startup and in a running player', () => {
+  for (const file of ['\\\\nas\\Media Files\\영상 #1.MP4', '\\\\192.0.2.1\\share\\shows\\01.mkv']) {
+    assert.equal(videoArgument(['--', file]), file)
+    assert.equal(videoArgument(['--original-process-start-time=123', '--', file]), file)
+    const { pathToFileURL, fileURLToPath } = require('node:url')
+    const url = pathToFileURL(file, { windows: true })
+    assert.equal(fileURLToPath(url, { windows: true }), file)
+  }
+  assert.equal(videoArgument(['\\\\nas\\share.mp4', '\\\\nas\\share\\notes.txt',
+    '\\\\.\\device\\clip.mp4', 'relative.mp4', 'https://example.org/movie.mp4']), undefined)
+})
+
 test('the latest MP4 choice takes precedence over a different system default', async () => {
   const calls = []
   const actual = await isDefault('.mp4', async (_, key, flag, name) => {

@@ -10,18 +10,53 @@ test('migrate playlist preference once and restore settings', t => {
     fs.unlinkSync(path.join(dir, 'settings.json'))
     fs.rmdirSync(dir)
   })
-  const store = createSettings(dir)
+  const store = createSettings(dir, 'ko-KR')
+  assert.equal(store.language, 'ko')
+  store.update({ language: 'en' })
+  store.update({ language: 'invalid' })
   assert.equal(store.initialize('similar').playlistMode, 'similar')
   store.update({ playlistMode: 'folder', volume: 0, muted: true, repeat: true })
   store.update({ volume: -1, playlistMode: 'invalid', muted: 'false' })
   const bounds = { x: -720, y: 0, width: 720, height: 450, maximized: true }
   store.setBounds(bounds)
   store.flush()
-  const restored = createSettings(dir)
+  const restored = createSettings(dir, 'ja-JP')
+  assert.equal(restored.language, 'en')
   assert.deepEqual(restored.initialize('off'), {
+    language: 'en',
     playlistMode: 'folder', volume: 0, muted: true, repeat: true, migrated: true
   })
   assert.deepEqual(restored.bounds, bounds)
+})
+
+test('initialize from system language and keep the first choice across restarts', t => {
+  const dir = fs.mkdtempSync(path.join(__dirname, 'language-'))
+  const file = path.join(dir, 'settings.json')
+  t.after(() => {
+    fs.rmSync(file, { force: true })
+    fs.rmdirSync(dir)
+  })
+  for (const [locale, expected] of [
+    ['ko-KR', 'ko'], ['en-US', 'en'], ['ja-JP', 'ja'], ['zh-CN', 'zh-Hans'],
+    ['zh-Hant-TW', 'zh-Hans'], ['fr-FR', 'en']
+  ]) {
+    assert.equal(createSettings(dir, locale).language, expected)
+  }
+  fs.writeFileSync(file, JSON.stringify({ playlistMode: 'folder', volume: 30 }))
+  const store = createSettings(dir, 'ja-JP')
+  assert.equal(store.initialize().language, 'ja')
+  store.flush()
+  const restored = createSettings(dir, 'ko-KR').initialize()
+  assert.equal(restored.language, 'ja')
+  assert.equal(restored.volume, 30)
+})
+
+test('all menu translations have matching keys and nonempty values', () => {
+  const locales = require('../locales.json')
+  for (const locale of Object.values(locales)) {
+    assert.deepEqual(Object.keys(locale).sort(), Object.keys(locales.ko).sort())
+    assert.ok(Object.values(locale).every(value => typeof value === 'string' && value.trim()))
+  }
 })
 
 test('preserve saved dimensions across display rounding and allow user resizing', () => {

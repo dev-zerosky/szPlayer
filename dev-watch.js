@@ -2,7 +2,7 @@ const { app, BrowserWindow } = require('electron')
 const { watch } = require('node:fs')
 
 module.exports = function watchSource() {
-  const restartFiles = new Set(['main.js', 'associations.js', 'playlist.js', 'settings.js', 'preload.js', 'dev-watch.js', 'package.json'])
+  const restartFiles = new Set(['main.js', 'associations.js', 'playlist.js', 'settings.js', 'locales.json', 'preload.js', 'dev-watch.js', 'package.json'])
   const reloadFiles = new Set(['index.html', 'renderer.js', 'context-menu.js', 'style.css'])
   let timer
   let restart = false

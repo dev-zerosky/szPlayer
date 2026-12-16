@@ -1,6 +1,6 @@
 body[data-drop="video"] #screen::after,
 body[data-drop="playlist"] #playlist::after {
-  content: '여기에 동영상을 놓으세요';
+  content: attr(data-drop-label);
   position: absolute;
   inset: 8px;
   display: grid;
@@ -13,7 +13,6 @@ body[data-drop="playlist"] #playlist::after {
 }
 
 body[data-drop="playlist"] #playlist::after {
-  content: '재생목록에 추가';
   font-size: 16px;
 }
 

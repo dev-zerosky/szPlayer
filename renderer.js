@@ -53,6 +53,28 @@ let revision = 0
 let listReady
 let idleTimer
 const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
+const locales = settings.locales
+let language, t
+function applyLanguage(code) {
+  language = code
+  t = locales[code]
+  document.documentElement.lang = language
+  video.setAttribute('aria-label', t.player)
+  video.parentElement.dataset.dropLabel = t.drop
+  panel.dataset.dropLabel = t.add
+  panel.setAttribute('aria-label', t.playlist)
+  panel.querySelector('strong').textContent = t.playlist
+  panelButton.setAttribute('aria-label', t.playlist)
+  panelButton.title = t.playlist + ' (Ctrl+P)'
+  divider.title = t.divider
+  document.querySelector('#close-playlist').setAttribute('aria-label', t.closeList)
+  mode.setAttribute('aria-label', t.mode)
+  for (const option of mode.options) option.text = t[option.value]
+  const note = tracks.querySelector('p')
+  if (note) note.textContent = t[note.dataset.message]
+  highlight(false)
+}
+applyLanguage(settings.language)
 if (settings.migrated) localStorage.removeItem('playlist-mode')
 mode.value = settings.playlistMode
 video.volume = settings.volume / 100
@@ -74,7 +96,7 @@ video.addEventListener('pause', showControls)
 video.addEventListener('playing', showControls)
 
 function highlight(scroll = true) {
-  count.textContent = current >= 0 ? (current + 1) + ' / ' + items.length : items.length ? items.length + '개' : ''
+  count.textContent = current >= 0 ? (current + 1) + ' / ' + items.length : items.length ? items.length + (language === 'ko' ? '개' : '') : ''
   tracks.querySelector('[aria-current]')?.removeAttribute('aria-current')
   const row = tracks.children[current]
   if (row) {
@@ -112,7 +134,7 @@ function removeTrack(item) {
     resumeIndex--
   }
   items.splice(index, 1)
-  if (!items.length) return clearList('여기에 동영상을 끌어 놓아 추가하세요.')
+  if (!items.length) return clearList('empty')
   renderList(false)
   tracks.children[Math.min(index, items.length - 1)].focus()
 }
@@ -132,7 +154,8 @@ function clearList(text) {
   resumeIndex = 0
   count.textContent = ''
   const note = document.createElement('p')
-  note.textContent = text
+  note.dataset.message = text
+  note.textContent = t[text]
   tracks.replaceChildren(note)
 }
 
@@ -242,19 +265,19 @@ function rebuildList() {
 async function loadList() {
   const token = ++revision
   if (mode.value === 'off' || !fileName || video.src.startsWith('blob:')) {
-    return clearList('여기에 동영상을 끌어 놓아 추가하세요.')
+    return clearList('empty')
   }
-  clearList('재생목록을 불러오는 중…')
+  clearList('loading')
   try {
     const result = await window.player.playlist(fileName, mode.value, video.src)
     if (token !== revision) return
-    if (!result.length) return clearList('목록에 추가할 영상이 없습니다.')
+    if (!result.length) return clearList('none')
     items = result
     current = items.findIndex(item => item.name === fileName)
     renderList()
     if (video.ended && !video.loop) selectTrack(current + 1)
   } catch {
-    if (token === revision) clearList('폴더를 읽을 수 없습니다.')
+    if (token === revision) clearList('failed')
   }
 }
 
@@ -299,7 +322,37 @@ function showMessage(text) {
   if (text) messageTimer = setTimeout(() => { message.textContent = '' }, 3500)
 }
 
+const videoScales = [0.5, 1, 2]
+
+async function resizePlayer(key) {
+  const scale = videoScales[key - 1]
+  if (scale && (!video.videoWidth || !video.videoHeight || video.error)) return
+  if (document.fullscreenElement) await document.exitFullscreen()
+  if (key === 4) return window.player.resizePlayer()
+  const width = video.videoWidth * scale / devicePixelRatio
+  const height = video.videoHeight * scale / devicePixelRatio
+  // The split view limits the playlist to 45% of the total width.
+  let extra = 0
+  if (!panel.hidden) {
+    if (!panel.style.getPropertyValue('--panel-width')) {
+      panel.style.setProperty('--panel-width', Math.max(210, panel.offsetWidth) + 'px')
+    }
+    extra = Math.min(parseFloat(panel.style.getPropertyValue('--panel-width')), width * 45 / 55)
+  }
+  window.player.resizePlayer(Math.max(1, Math.round(width + extra)), Math.max(1, Math.round(height)))
+}
+
 window.addEventListener('keydown', event => {
+  if (/^[1-4]$/.test(event.key) && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat) runCommand('size-' + event.key)
+    return
+  }
+  if (event.key === 'Enter' && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat) runCommand('fullscreen')
+    return
+  }
   if (event.key === 'Escape' && reorder) cancelReorder()
   if (event.ctrlKey && event.shiftKey && event.code === 'KeyD') {
     event.preventDefault()
@@ -331,28 +384,49 @@ window.addEventListener('contextmenu', async event => {
   const hasVideo = Boolean(video.src && !video.error)
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
   playerMenu.open(event, [
-    ['파일', [
-      { label: '열기', key: mod + 'O', command: 'open' },
-      { label: '닫기', key: mod + 'W', command: 'close', disabled: !hasVideo }
+    [t.file, [
+      { label: t.open, key: mod + 'O', command: 'open' },
+      { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo }
     ]],
-    ['재생', [
-      { label: '재생/일시정지', key: 'Space', command: 'play-pause', disabled: !hasVideo },
-      { label: '반복재생', key: mod + 'L', command: 'loop', checked: video.loop }
+    [t.playback, [
+      { label: t.toggle, key: 'Space', command: 'play-pause', disabled: !hasVideo },
+      { label: t.loop, key: mod + 'L', command: 'loop', checked: video.loop },
+      { label: t.size, children: [
+        ...videoScales.map((scale, index) => ({
+          label: t.videoSize + ' ' + scale * 100 + '%', key: String(index + 1),
+          command: 'size-' + (index + 1), disabled: !hasVideo || !video.videoWidth
+        })),
+        { label: t.maximize, key: '4', command: 'size-4' },
+        { label: t.fullscreen, key: 'Enter', command: 'fullscreen', checked: Boolean(document.fullscreenElement) }
+      ] }
     ]],
-    ['재생목록', [
-      { label: '재생목록 표시/숨기기', key: mod + 'P', command: 'playlist' },
-      { label: '이전 파일', key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
-      { label: '다음 파일', key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
+    [t.playlist, [
+      { label: t.showList, key: mod + 'P', command: 'playlist' },
+      { label: t.previous, key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
+      { label: t.next, key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
       ...Array.from(mode.options, option => ({
         label: option.text, command: 'mode-' + option.value, checked: option.selected, radio: true
       }))
-    ]]
+    ]],
+    [t.language, Object.entries(locales).map(([code, locale]) => ({
+      label: locale.name, command: 'language-' + code, checked: code === language, radio: true
+    }))]
   ], runCommand)
 }, true)
 
 window.player.onCommand(runCommand)
 async function runCommand(name) {
   playerMenu.close()
+  if (name.startsWith('language-')) {
+    applyLanguage(name.slice(9))
+    window.player.saveSettings({ language })
+    return
+  }
+  if (name.startsWith('size-')) return resizePlayer(Number(name.slice(5)))
+  if (name === 'fullscreen') {
+    if (document.fullscreenElement) return document.exitFullscreen()
+    return document.documentElement.requestFullscreen()
+  }
   if (name === 'open') return window.player.chooseVideo()
   if (name === 'playlist') return togglePlaylist()
   if (name === 'previous') return selectTrack(previousIndex())
@@ -371,13 +445,13 @@ async function runCommand(name) {
   } else if (name === 'loop') {
     video.loop = !video.loop
     window.player.saveSettings({ repeat: video.loop })
-    showMessage(video.loop ? '반복재생 켜짐' : '반복재생 꺼짐')
+    showMessage(video.loop ? t.loopOn : t.loopOff)
   } else if (name === 'play-pause' && video.src && !video.error) {
     if (!video.paused) return video.pause()
     try {
       await video.play()
     } catch (error) {
-      if (error.name !== 'AbortError') showMessage('동영상을 재생할 수 없습니다.')
+      if (error.name !== 'AbortError') showMessage(t.error)
     }
   }
 }
@@ -406,7 +480,7 @@ window.addEventListener('drop', async event => {
     const token = revision
     const [dropped] = await Promise.all([window.player.playlistDrop(files), listReady])
     if (token !== revision) return
-    if (!dropped.length) return showMessage('동영상 파일을 놓아 주세요.')
+    if (!dropped.length) return showMessage(t.dropVideo)
     const key = url => window.player.windows ? url.toLowerCase() : url
     const known = new Set(items.map(item => key(item.url)))
     const previous = items.length
@@ -416,7 +490,7 @@ window.addEventListener('drop', async event => {
       if (key(item.url) === key(video.src)) current = items.length
       items.push(item)
     }
-    if (previous === items.length) return showMessage('이미 재생목록에 있는 영상입니다.')
+    if (previous === items.length) return showMessage(t.duplicate)
     renderList()
     tracks.children[previous].scrollIntoView({ block: 'nearest' })
     return
@@ -425,7 +499,7 @@ window.addEventListener('drop', async event => {
   const file = files.find(file =>
     file.type.startsWith('video/') || extensions.some(ext => file.name.toLowerCase().endsWith(ext))
   )
-  if (!file) return showMessage('동영상 파일을 놓아 주세요.')
+  if (!file) return showMessage(t.dropVideo)
   if (!window.player.drop(file)) playFile(file)
 })
 
@@ -448,12 +522,12 @@ async function playFile(file, url, fromList = false) {
   try {
     await video.play()
   } catch (error) {
-    if (error.name === 'NotAllowedError') showMessage('재생 버튼을 눌러 주세요.')
+    if (error.name === 'NotAllowedError') showMessage(t.play)
   }
 }
 
 video.addEventListener('error', () => {
   releaseFrame()
   document.title = appTitle
-  showMessage('동영상을 재생할 수 없습니다. 파일과 코덱을 확인하세요.')
+  showMessage(t.codec)
 })

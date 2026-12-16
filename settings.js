@@ -1,9 +1,13 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { modes } = require('./playlist')
+const locales = require('./locales.json')
 
 function playback(values, previous) {
   const result = { ...previous }
+  if (typeof values?.language === 'string' && Object.hasOwn(locales, values.language)) {
+    result.language = values.language
+  }
   if (Number.isInteger(values?.playlistWidth) && values.playlistWidth >= 210 && values.playlistWidth <= 600) {
     result.playlistWidth = values.playlistWidth
   }
@@ -43,7 +47,13 @@ function stableBounds(bounds, opened, initial) {
   return result
 }
 
-function createSettings(directory) {
+function defaultLanguage(locale) {
+  const code = locale.split(/[-_]/)[0].toLowerCase()
+  if (code === 'zh') return 'zh-Hans'
+  return Object.hasOwn(locales, code) ? code : 'en'
+}
+
+function createSettings(directory, locale = 'en') {
   const file = path.join(directory, 'settings.json')
   let saved
   try {
@@ -52,6 +62,9 @@ function createSettings(directory) {
     if (error.code !== 'ENOENT') console.warn('Cannot read settings:', error.message)
   }
   let options = playback(saved, { volume: 100, muted: false, repeat: false })
+  if (!options.language) {
+    options.language = defaultLanguage(locale)
+  }
   let bounds = saved?.window
   let timer
 
@@ -73,11 +86,12 @@ function createSettings(directory) {
 
   return {
     get bounds() { return bounds },
+    get language() { return options.language },
     initialize(legacyMode) {
       if (!options.playlistMode) {
         options = playback({ playlistMode: legacyMode }, { ...options, playlistMode: 'off' })
-        schedule()
       }
+      if (saved?.language !== options.language || saved?.playlistMode !== options.playlistMode) schedule()
       return { ...options, migrated: saved?.playlistMode === options.playlistMode }
     },
     update(values) {
