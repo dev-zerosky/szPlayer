@@ -93,16 +93,11 @@ function createWindow() {
     if (input.shift || input.alt) return
     const shortcut = input.control || input.meta
     const command = shortcut ? { KeyO: 'open', KeyW: 'close', KeyL: 'loop', KeyP: 'playlist' }[input.code]
-      : { Space: 'play-pause', PageUp: 'previous', PageDown: 'next' }[input.code]
+      : { Space: 'play-pause', PageUp: 'previous', PageDown: 'next', F1: 'help' }[input.code]
     if (!command) return
     event.preventDefault()
-    if (input.type === 'keyDown' && !input.isAutoRepeat) execute(command)
+    if (input.type === 'keyDown' && !input.isAutoRepeat) window.webContents.send('player-command', command)
   })
-
-  function execute(command) {
-    if (command === 'open') return chooseVideo(window, locales[settings.language])
-    window.webContents.send('player-command', command)
-  }
 
   window.webContents.ipc.on('dropped-video', (event, file) => {
     if (event.senderFrame === window.webContents.mainFrame && typeof file === 'string' && path.isAbsolute(file)) {
@@ -120,7 +115,7 @@ function createWindow() {
   })
 
   window.webContents.ipc.on('choose-video', event => {
-    if (event.senderFrame === window.webContents.mainFrame) execute('open')
+    if (event.senderFrame === window.webContents.mainFrame) chooseVideo(window, locales[settings.language])
   })
 
   window.webContents.ipc.on('resize-player', (event, width, height) => {

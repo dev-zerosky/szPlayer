@@ -77,7 +77,7 @@ const playerMenu = (() => {
 
   function open(event, groups, execute) {
     close()
-    render(0, groups.map(([label, children]) => ({ label, children })), execute)
+    render(0, groups, execute)
     place(root, event.clientX, event.clientY)
     root.firstChild.focus({ preventScroll: true })
   }
@@ -107,7 +107,7 @@ const playerMenu = (() => {
       const next = rows[(index + step + rows.length) % rows.length]
       closeFrom(depth + 1)
       next?.focus()
-      if (menu === root) next?.click()
+      if (menu === root && next?.hasAttribute('aria-haspopup')) next.click()
     } else if (row?.hasAttribute('aria-haspopup')) {
       row.click()
       menus[depth + 1].querySelector('button:enabled')?.focus()

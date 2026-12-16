@@ -1,5 +1,12 @@
 {
   "ko": {
+    "help": "도움말",
+    "helpOpen": "영상 영역에 파일을 끌어 놓으면 바로 재생합니다. 파일을 닫으면 대기 화면으로 돌아갑니다.",
+    "seek5": "5초 뒤로 / 앞으로",
+    "seek30": "30초 뒤로 / 앞으로",
+    "helpList": "목록 상단에서 자동 추가 방식을 선택하세요. 자동 추가를 끄거나, 같은 폴더에서 이름이 비슷한 영상 또는 모든 영상을 추가할 수 있습니다.",
+    "helpEdit": "오른쪽 목록에 파일을 놓으면 재생을 유지한 채 추가합니다. 항목을 드래그해 순서를 바꾸세요. 목록에서 삭제해도 원본 파일은 남습니다.",
+    "helpNext": "영상이 끝나면 다음 항목을 재생하고 마지막 영상에서 멈춥니다. 반복재생을 켜면 현재 영상만 반복합니다.",
     "name": "한국어",
     "language": "언어",
     "file": "파일",
@@ -42,6 +49,13 @@
     "codec": "동영상을 재생할 수 없습니다. 파일과 코덱을 확인하세요."
   },
   "en": {
+    "help": "Help",
+    "helpOpen": "Drop a file on the video area to play it. Close the file to return to the idle screen.",
+    "seek5": "Back / forward 5 seconds",
+    "seek30": "Back / forward 30 seconds",
+    "helpList": "At the top of the playlist, choose whether to add no videos, videos with similar names, or all videos in the same folder.",
+    "helpEdit": "Drop files onto the playlist to add them without interrupting playback. Drag items to reorder them. Removing an item keeps the original file.",
+    "helpNext": "Playback advances to the next video and stops after the last one. Loop repeats only the current video.",
     "name": "English",
     "language": "Language",
     "file": "File",
@@ -84,6 +98,13 @@
     "codec": "Cannot play this video. Check the file and codec."
   },
   "ja": {
+    "help": "ヘルプ",
+    "helpOpen": "動画を再生画面にドロップすると再生が始まります。ファイルを閉じると待機画面に戻ります。",
+    "seek5": "5秒戻る／進む",
+    "seek30": "30秒戻る／進む",
+    "helpList": "リスト上部で自動追加をオフにするか、同じフォルダーから名前が似ている動画またはすべての動画を追加できます。",
+    "helpEdit": "リストにファイルをドロップすると再生を続けたまま追加できます。項目をドラッグして並べ替えます。リストから削除しても元のファイルは残ります。",
+    "helpNext": "次の動画は自動で再生され、最後の動画で停止します。リピート再生では現在の動画だけを繰り返します。",
     "name": "日本語",
     "language": "言語",
     "file": "ファイル",
@@ -126,6 +147,13 @@
     "codec": "動画を再生できません。ファイルとコーデックを確認してください。"
   },
   "zh-Hans": {
+    "help": "帮助",
+    "helpOpen": "将文件拖到视频区域即可播放。关闭文件后返回待机画面。",
+    "seek5": "后退 / 前进 5 秒",
+    "seek30": "后退 / 前进 30 秒",
+    "helpList": "在列表顶部可关闭自动添加，也可以选择添加同一文件夹中名称相似的视频或所有视频。",
+    "helpEdit": "将文件拖到列表中即可添加，不会中断播放。拖动列表项可调整顺序。从列表中移除不会删除原文件。",
+    "helpNext": "播放完毕后自动播放下一项，最后一项结束后停止。开启循环播放时只重复当前视频。",
     "name": "简体中文",
     "language": "语言",
     "file": "文件",

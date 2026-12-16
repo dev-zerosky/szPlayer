@@ -323,6 +323,45 @@ function showMessage(text) {
 }
 
 const videoScales = [0.5, 1, 2]
+const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
+const helpDialog = document.querySelector('#help')
+const helpContent = document.querySelector('#help-content')
+
+function showHelp() {
+  document.querySelector('#help-title').textContent = 'szPlayer · ' + t.help
+  helpDialog.querySelector('button').setAttribute('aria-label', t.close)
+  helpContent.replaceChildren()
+  function append(tag, text) {
+    const element = document.createElement(tag)
+    element.textContent = text
+    helpContent.append(element)
+    return element
+  }
+  function shortcut(label, keys) {
+    const row = append('div', label)
+    const key = document.createElement('kbd')
+    key.textContent = keys
+    row.append(key)
+  }
+  append('h2', t.playback)
+  append('p', t.helpOpen)
+  shortcut(t.open + ' / ' + t.close, mod + 'O / ' + mod + 'W')
+  shortcut(t.toggle, 'Space')
+  shortcut(t.loop, mod + 'L')
+  shortcut(t.seek5, '← / →')
+  shortcut(t.seek30, mod + '← / ' + mod + '→')
+  append('h2', t.size)
+  shortcut(t.videoSize + ' ' + videoScales.map(n => n * 100 + '%').join(' / '), '1 / 2 / 3')
+  shortcut(t.maximize, '4')
+  shortcut(t.fullscreen, 'Enter')
+  append('h2', t.playlist)
+  shortcut(t.showList, mod + 'P')
+  shortcut(t.previous + ' / ' + t.next, 'PgUp / PgDn')
+  shortcut(t.remove, 'Delete')
+  for (const text of [t.helpList, t.helpEdit, t.helpNext]) append('p', text)
+  helpDialog.showModal()
+  helpContent.scrollTop = 0
+}
 
 async function resizePlayer(key) {
   const scale = videoScales[key - 1]
@@ -343,6 +382,7 @@ async function resizePlayer(key) {
 }
 
 window.addEventListener('keydown', event => {
+  if (helpDialog.open) return
   if (/^[1-4]$/.test(event.key) && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
     if (!event.repeat) runCommand('size-' + event.key)
@@ -373,6 +413,7 @@ window.addEventListener('keydown', event => {
 
 window.addEventListener('contextmenu', async event => {
   event.preventDefault()
+  if (helpDialog.open) return
   playerMenu.close()
   const row = event.target.closest('#tracks button')
   if (row) {
@@ -382,13 +423,12 @@ window.addEventListener('contextmenu', async event => {
     return
   }
   const hasVideo = Boolean(video.src && !video.error)
-  const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
   playerMenu.open(event, [
-    [t.file, [
+    { label: t.file, children: [
       { label: t.open, key: mod + 'O', command: 'open' },
       { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo }
-    ]],
-    [t.playback, [
+    ] },
+    { label: t.playback, children: [
       { label: t.toggle, key: 'Space', command: 'play-pause', disabled: !hasVideo },
       { label: t.loop, key: mod + 'L', command: 'loop', checked: video.loop },
       { label: t.size, children: [
@@ -399,24 +439,33 @@ window.addEventListener('contextmenu', async event => {
         { label: t.maximize, key: '4', command: 'size-4' },
         { label: t.fullscreen, key: 'Enter', command: 'fullscreen', checked: Boolean(document.fullscreenElement) }
       ] }
-    ]],
-    [t.playlist, [
+    ] },
+    { label: t.playlist, children: [
       { label: t.showList, key: mod + 'P', command: 'playlist' },
       { label: t.previous, key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
       { label: t.next, key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
       ...Array.from(mode.options, option => ({
         label: option.text, command: 'mode-' + option.value, checked: option.selected, radio: true
       }))
-    ]],
-    [t.language, Object.entries(locales).map(([code, locale]) => ({
+    ] },
+    { label: t.language, children: Object.entries(locales).map(([code, locale]) => ({
       label: locale.name, command: 'language-' + code, checked: code === language, radio: true
-    }))]
+    })) },
+    { label: t.help, key: 'F1', command: 'help' }
   ], runCommand)
 }, true)
 
 window.player.onCommand(runCommand)
 async function runCommand(name) {
   playerMenu.close()
+  if (helpDialog.open) {
+    if (name === 'close') helpDialog.close()
+    if (name === 'previous' || name === 'next') {
+      helpContent.scrollBy(0, (name === 'previous' ? -1 : 1) * helpContent.clientHeight * 0.9)
+    }
+    return
+  }
+  if (name === 'help') return showHelp()
   if (name.startsWith('language-')) {
     applyLanguage(name.slice(9))
     window.player.saveSettings({ language })
@@ -475,6 +524,7 @@ window.addEventListener('dragleave', event => {
 window.addEventListener('drop', async event => {
   event.preventDefault()
   delete document.body.dataset.drop
+  if (helpDialog.open) return
   const files = Array.from(event.dataTransfer.files)
   if (panel.contains(event.target)) {
     const token = revision
