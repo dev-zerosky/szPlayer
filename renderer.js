@@ -54,6 +54,47 @@ let listReady
 let idleTimer
 const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
 const locales = settings.locales
+const fullBar = document.querySelector('#title-bar')
+const fullTitle = fullBar.querySelector('span')
+const minimizeWindow = document.querySelector('#minimize-window')
+const restoreWindow = document.querySelector('#restore-window')
+const closeWindow = document.querySelector('#close-window')
+fullTitle.textContent = settings.title
+window.player.onTitle(title => { fullTitle.textContent = title })
+minimizeWindow.onclick = () => window.player.minimize()
+restoreWindow.onclick = () => document.fullscreenElement ? document.exitFullscreen() : window.player.toggleMaximize()
+closeWindow.onclick = () => window.player.closeWindow()
+
+function hideFullBar() {
+  if (fullBar.matches(':popover-open')) fullBar.hidePopover()
+}
+let maximized = settings.maximized
+function updateWindowButton() {
+  const fullscreen = Boolean(document.fullscreenElement)
+  restoreWindow.title = fullscreen ? t.exitFullscreen + ' (Enter)' : maximized ? t.restore : t.maximize
+  restoreWindow.querySelector('path').setAttribute('d', fullscreen
+    ? 'M4.5 4.5h-4m4 0v-4m5 4h4m-4 0v-4m-5 9h-4m4 0v4m5-4h4m-4 0v4'
+    : maximized ? 'M1.5 4.5h8v8h-8zM4.5 4.5v-3h8v8h-3' : 'M2 2h10v10H2z')
+}
+window.player.onMaximized(value => {
+  maximized = value
+  updateWindowButton()
+})
+document.addEventListener('fullscreenchange', () => {
+  hideFullBar()
+  fullBar.popover = document.fullscreenElement ? 'manual' : null
+  updateWindowButton()
+})
+window.addEventListener('blur', hideFullBar)
+document.documentElement.addEventListener('pointerleave', hideFullBar)
+window.addEventListener('pointermove', event => {
+  if (!fullBar.popover || event.pointerType !== 'mouse') return
+  if (fullBar.matches(':popover-open')) {
+    if (event.clientY >= fullBar.offsetHeight) hideFullBar()
+  } else if (event.clientY <= 5 && !event.buttons && !document.querySelector('dialog[open], .context-menu:popover-open')) {
+    fullBar.showPopover()
+  }
+})
 let multipleWindows = settings.multipleWindows === true
 window.player.onWindowMode(enabled => {
   multipleWindows = enabled
@@ -64,6 +105,9 @@ function applyLanguage(code) {
   language = code
   t = locales[code]
   document.documentElement.lang = language
+  minimizeWindow.title = t.minimize
+  updateWindowButton()
+  closeWindow.title = t.closeWindow
   video.setAttribute('aria-label', t.player)
   video.parentElement.dataset.dropLabel = t.drop
   panel.dataset.dropLabel = t.add
@@ -408,6 +452,7 @@ licensePicker.onchange = async () => {
 helpDialog.addEventListener('close', () => helpPage(false))
 
 function showHelp() {
+  hideFullBar()
   helpPage(false)
   helpDialog.querySelector('button').setAttribute('aria-label', t.close)
   helpContent.replaceChildren()
@@ -458,7 +503,8 @@ async function resizePlayer(key) {
     }
     extra = Math.min(parseFloat(panel.style.getPropertyValue('--panel-width')), width * 45 / 55)
   }
-  window.player.resizePlayer(Math.max(1, Math.round(width + extra)), Math.max(1, Math.round(height)))
+  const titleHeight = parseFloat(getComputedStyle(fullBar).height)
+  window.player.resizePlayer(Math.max(1, Math.round(width + extra)), Math.max(1, Math.round(height)) + titleHeight)
 }
 
 window.addEventListener('keydown', event => {

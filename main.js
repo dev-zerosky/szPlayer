@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
 const playlist = require('./playlist')
 const locales = require('./locales.json')
+const { version } = require('./package.json')
 const onPlayback = associations.playbackHandler(require('electron'))
 const players = new Map()
 let settings
@@ -17,7 +18,7 @@ async function readNotices(credits) {
     ? path.join(process.resourcesPath, 'licenses', name + '.txt')
     : path.join(__dirname, 'node_modules', name, 'LICENSE')
   const files = [
-    ['szPlayer ' + require('./package.json').version, path.join(__dirname, 'LICENSE')],
+    ['szPlayer ' + version, path.join(__dirname, 'LICENSE')],
     ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
     ['electron-builder', tool('electron-builder')],
     ['electron-winstaller', tool('electron-winstaller')]
@@ -45,6 +46,40 @@ async function chooseVideo(window, t, openVideo) {
   if (!result.canceled && !window.isDestroyed()) openVideo(result.filePaths[0])
 }
 
+function ignoreActivationClick(window) {
+  if (process.platform !== 'win32') return
+  // WM_ACTIVATE reports WA_CLICKACTIVE for mouse activation.
+  let pending = false
+  let pressed
+  // A draggable caption consumes non-client clicks before they reach the page.
+  for (const message of [0x00a1, 0x00a4, 0x00a7]) {
+    window.hookWindowMessage(message, () => { pending = false })
+  }
+  window.hookWindowMessage(0x0006, data => {
+    pending = false
+    if (data.readUInt16LE(0) !== 2) return
+    // Title bar and frame clicks never reach the web contents.
+    const { x, y } = screen.getCursorScreenPoint()
+    const area = window.getContentBounds()
+    pending = x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
+  })
+  window.on('blur', () => {
+    pending = false
+    pressed = undefined
+  })
+  window.webContents.on('before-mouse-event', (event, mouse) => {
+    if (mouse.type === 'mouseDown') {
+      pressed = pending ? mouse.button : undefined
+      pending = false
+    }
+    if (!pressed || mouse.button !== pressed) return
+    if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp' || mouse.type === 'contextMenu') {
+      event.preventDefault()
+      if (mouse.type === 'mouseUp') pressed = undefined
+    }
+  })
+}
+
 function createWindow(pendingVideo) {
   const initial = restoreBounds(settings.bounds, screen)
   if (players.size && !settings.bounds?.maximized) {
@@ -54,8 +89,9 @@ function createWindow(pendingVideo) {
       initial[axis] = next + initial[size] <= area[axis] + area[size] ? next : area[axis]
     }
   }
-  const titleWithVersion = title => `${title || 'szPlayer'} v${app.getVersion()}`
+  const titleWithVersion = title => `${title || 'szPlayer'} v${version}`
   const window = new BrowserWindow({
+    frame: false,
     title: titleWithVersion('szPlayer'),
     icon: path.join(__dirname, 'assets', 'zerosky.ico'),
     ...initial,
@@ -70,6 +106,7 @@ function createWindow(pendingVideo) {
     }
   })
 
+  ignoreActivationClick(window)
   let readyToOpen = false
   let videoFolder
   const droppedFolders = new Map()
@@ -118,7 +155,8 @@ function createWindow(pendingVideo) {
   })
 
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
-    event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales }
+    event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales,
+      title: window.getTitle(), maximized: window.isMaximized() }
   })
   window.webContents.ipc.on('settings-update', (event, values) => {
     if (event.senderFrame !== window.webContents.mainFrame) return
@@ -153,6 +191,18 @@ function createWindow(pendingVideo) {
   window.on('page-title-updated', (event, title) => {
     event.preventDefault()
     window.setTitle(titleWithVersion(title))
+    contents.send('window-title', window.getTitle())
+  })
+  window.on('maximize', () => contents.send('maximized', true))
+  window.on('unmaximize', () => contents.send('maximized', false))
+  contents.ipc.on('window-action', (event, action) => {
+    if (event.senderFrame !== contents.mainFrame) return
+    if (action === 'minimize') window.minimize()
+    if (action === 'toggle-maximize') {
+      if (window.isMaximized()) window.unmaximize()
+      else window.maximize()
+    }
+    if (action === 'close') window.close()
   })
   window.webContents.on('before-input-event', (event, input) => {
     if (input.key === 'Tab' && !input.alt && !input.control && !input.meta) event.preventDefault()
@@ -233,6 +283,8 @@ async function start() {
       } catch (error) {
         console.warn('File association registration:', error.message)
       }
+      // Preserve the user's desktop and Start menu shortcut choices on update.
+      if (event === '--squirrel-updated') return app.quit()
       const update = path.resolve(path.dirname(process.execPath), '..', 'Update.exe')
       const action = event === '--squirrel-uninstall' ? '--removeShortcut' : '--createShortcut'
       require('node:child_process').execFile(update, [action, path.basename(process.execPath)], error => {
