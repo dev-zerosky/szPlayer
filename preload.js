@@ -3,14 +3,18 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 // Keep native video controls and ordinary clicks available.
 let drag
 let suppressClick = false
+function isVideoSurface(event) {
+  const video = event.target
+  return video instanceof HTMLVideoElement &&
+    (!video.controls || video.getBoundingClientRect().bottom - event.clientY >= 84)
+}
 window.addEventListener('pointerdown', event => {
   suppressClick = false
   if (!event.isTrusted || event.button !== 0 || !event.isPrimary || document.fullscreenElement) return
+  if (!isVideoSurface(event)) return
   const video = event.target
-  if (!(video instanceof HTMLVideoElement)) return
-  if (video.controls && video.getBoundingClientRect().bottom - event.clientY < 84) return
   drag = { id: event.pointerId, x: event.screenX, y: event.screenY, video }
-  ipcRenderer.send('video-drag', 'start')
+  if (process.platform !== 'win32') ipcRenderer.send('video-drag', 'start')
 }, true)
 
 window.addEventListener('pointermove', event => {
@@ -20,8 +24,13 @@ window.addEventListener('pointermove', event => {
   const dy = Math.round(event.screenY - drag.y)
   if (!suppressClick) {
     if (Math.hypot(dx, dy) < 5) return
-    drag.video.setPointerCapture(drag.id)
     suppressClick = true
+    if (process.platform === 'win32') {
+      drag = null
+      ipcRenderer.send('video-drag', 'caption')
+      return
+    }
+    drag.video.setPointerCapture(drag.id)
   }
   ipcRenderer.send('video-drag', 'move', dx, dy)
 }, true)
@@ -29,14 +38,19 @@ window.addEventListener('pointermove', event => {
 function endDrag() {
   if (!drag) return
   drag = null
-  ipcRenderer.send('video-drag', 'end')
+  if (process.platform !== 'win32') ipcRenderer.send('video-drag', 'end')
 }
 
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) {
   window.addEventListener(type, endDrag, type !== 'blur')
 }
 window.addEventListener('click', event => {
-  if (!suppressClick || !event.detail) return
+  if (!event.detail) return
+  if (!suppressClick) {
+    if (process.platform === 'win32' && event.isTrusted && isVideoSurface(event) &&
+        ipcRenderer.sendSync('video-activation-click')) event.preventDefault()
+    return
+  }
   suppressClick = false
   event.preventDefault()
   event.stopImmediatePropagation()

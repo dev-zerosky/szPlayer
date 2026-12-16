@@ -31,12 +31,12 @@ jobs:
         run: |
           $env:Path = "$PWD\.runtime\tools;$env:Path"
           npm run dist:win
-      - name: Install published 0.1.13 and apply the staged 0.1.14 update
-        if: github.ref_name == 'v0.1.14'
+      - name: Install published 0.1.14 and apply the staged 0.1.15 update
+        if: github.ref_name == 'v0.1.15'
         shell: pwsh
         run: ./test/windows-install.ps1 -DisposableGuest -Mode Staged
       - name: Verify clean installation, restart and file association
-        if: github.ref_name != 'v0.1.14'
+        if: github.ref_name != 'v0.1.15'
         shell: pwsh
         run: ./test/windows-install.ps1 -DisposableGuest
       - name: Publish verified files
@@ -49,7 +49,7 @@ jobs:
           node verify-release.js
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$dir/szplayer-win-Setup.exe" "$dir/szPlayerSetup.exe"
-          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes "Windows x64 · Velopack. 0.1.13 users can update automatically on restart. 0.1.12 이하 사용자는 기존 버전을 제거한 후 szPlayerSetup.exe를 설치하세요. 자동 전환은 지원하지 않습니다. If using 0.1.12 or earlier, uninstall it first and run szPlayerSetup.exe. Future updates use Velopack." "$dir/szPlayerSetup.exe" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes "Windows x64 · Velopack. 영상 영역 드래그로 Windows 창 맞춤을 사용할 수 있습니다. 타이틀바에 도움말 버튼을 추가하고 포커스를 되찾는 첫 클릭 동작을 개선했습니다. Added Windows Snap for video dragging, a title bar Help button and improved first-click behavior. 0.1.12 이하 사용자는 기존 버전을 제거한 후 szPlayerSetup.exe를 설치하세요. 자동 전환은 지원하지 않습니다. If using 0.1.12 or earlier, uninstall it first and run szPlayerSetup.exe. Future updates use Velopack." "$dir/szPlayerSetup.exe" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
       - name: Verify public downloads
         id: verify
         shell: pwsh
@@ -66,7 +66,7 @@ jobs:
           $hash = (Get-FileHash "dist/velopack/$version/szplayer-$version-full.nupkg").Hash
           "package_hash=$hash" >> $env:GITHUB_OUTPUT
   public-update:
-    if: github.ref == 'refs/tags/v0.1.14'
+    if: github.ref == 'refs/tags/v0.1.15'
     needs: release
     runs-on: windows-2025
     timeout-minutes: 12
@@ -76,25 +76,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify automatic download from GitHub and two launches of 0.1.14
+      - name: Verify automatic download from GitHub and two launches of 0.1.15
         shell: pwsh
         env:
           PACKAGE_HASH: ${{ needs.release.outputs.package_hash }}
         run: ./test/windows-install.ps1 -DisposableGuest -Mode Public -ExpectedHash $env:PACKAGE_HASH
-  retire-previous:
-    if: github.ref == 'refs/tags/v0.1.14' && github.repository == 'dev-zerosky/szPlayer'
-    needs: public-update
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Remove only the 0.1.13 release, keeping its Git tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/releases"
-          test "$(gh api "$api/latest" --jq .tag_name)" = v0.1.14
-          id=$(gh api "$api/tags/v0.1.13" --jq 'select(.tag_name == "v0.1.13" and .draft == false) | .id')
-          [[ "$id" =~ ^[0-9]+$ ]]
-          gh api --method DELETE "$api/$id"

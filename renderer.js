@@ -56,11 +56,13 @@ const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'
 const locales = settings.locales
 const fullBar = document.querySelector('#title-bar')
 const fullTitle = fullBar.querySelector('span')
+const helpWindow = document.querySelector('#help-window')
 const minimizeWindow = document.querySelector('#minimize-window')
 const restoreWindow = document.querySelector('#restore-window')
 const closeWindow = document.querySelector('#close-window')
 fullTitle.textContent = settings.title
 window.player.onTitle(title => { fullTitle.textContent = title })
+helpWindow.onclick = showHelp
 minimizeWindow.onclick = () => window.player.minimize()
 restoreWindow.onclick = () => document.fullscreenElement ? document.exitFullscreen() : window.player.toggleMaximize()
 closeWindow.onclick = () => window.player.closeWindow()
@@ -105,6 +107,8 @@ function applyLanguage(code) {
   language = code
   t = locales[code]
   document.documentElement.lang = language
+  helpWindow.title = t.help + ' (F1)'
+  helpWindow.setAttribute('aria-label', t.help)
   minimizeWindow.title = t.minimize
   updateWindowButton()
   closeWindow.title = t.closeWindow

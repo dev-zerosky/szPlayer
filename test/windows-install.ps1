@@ -32,15 +32,15 @@ function Invoke-GuestProcess($file, $arguments) {
 }
 if ($Mode -ne 'Fresh') {
   $setup = Join-Path $env:RUNNER_TEMP 'previous-setup.exe'
-  Invoke-WebRequest 'https://github.com/dev-zerosky/szPlayer/releases/download/v0.1.13/szPlayerSetup.exe' -OutFile $setup -MaximumRetryCount 3
-  if ((Get-FileHash $setup).Hash -ne 'c3ce2f566ba0d861cd9891923424412a8b26069db7dfe0187bee73a559615495') { throw 'Unexpected 0.1.13 installer' }
+  Invoke-WebRequest 'https://github.com/dev-zerosky/szPlayer/releases/download/v0.1.14/szPlayerSetup.exe' -OutFile $setup -MaximumRetryCount 3
+  if ((Get-FileHash $setup).Hash -ne 'b1ed89052a442a24ace051953f405f6b8968f65eb913b2cf136c0c7b96e66775') { throw 'Unexpected 0.1.14 installer' }
 }
 Invoke-GuestProcess $setup '--silent'
 $exe = Join-Path $root 'current\szPlayer.exe'
 if (!(Test-Path $exe) -or !(Test-Path "$root\Update.exe")) { throw 'Incomplete installation' }
 if (!(Get-Process szPlayer -ErrorAction SilentlyContinue)) { Start-Process $exe }
 if ($Mode -ne 'Fresh') {
-  $old = Wait-PlayerWindow '0.1.13'
+  $old = Wait-PlayerWindow '0.1.14'
   $archive = "szplayer-$version-full.nupkg"
   if ($Mode -eq 'Staged') {
     # Use the installed Velopack layout and the unpublished feed, then let the app apply it.
@@ -54,7 +54,7 @@ if ($Mode -ne 'Fresh') {
   $deadline = (Get-Date).AddMinutes(4)
   do {
     Start-Sleep -Seconds 2
-    if ($old.HasExited) { throw '0.1.13 exited before download completed' }
+    if ($old.HasExited) { throw '0.1.14 exited before download completed' }
     $hash = (Get-FileHash $download -ErrorAction SilentlyContinue).Hash
     if ($hash -eq $ExpectedHash) { break }
   } until ((Get-Date) -gt $deadline)

@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -16,6 +16,10 @@
     "appId": "com.dev-zerosky.szplayer",
     "electronDist": "node_modules/electron/dist",
     "extraResources": [
+      {
+        "from": "node_modules/koffi/LICENSE.txt",
+        "to": "licenses/koffi.txt"
+      },
       {
         "from": "node_modules/electron-builder/LICENSE",
         "to": "licenses/electron-builder.txt"
@@ -48,6 +52,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "koffi": "3.5.0",
     "velopack": "1.2.161"
   }
 }

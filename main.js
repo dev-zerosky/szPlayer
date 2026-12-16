@@ -21,6 +21,7 @@ async function readNotices(credits) {
     ['szPlayer ' + version, path.join(__dirname, 'LICENSE')],
     ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
     ['electron-builder', tool('electron-builder')],
+    ['Koffi', app.isPackaged ? tool('koffi') : path.join(__dirname, 'node_modules', 'koffi', 'LICENSE.txt')],
     ['Velopack', path.join(__dirname, 'assets', 'Velopack-LICENSE.txt')]
   ]
   return Promise.all(files.map(async ([name, file]) => ({
@@ -46,11 +47,11 @@ async function chooseVideo(window, t, openVideo) {
   if (!result.canceled && !window.isDestroyed()) openVideo(result.filePaths[0])
 }
 
-function ignoreActivationClick(window) {
+function trackActivationClick(window) {
   if (process.platform !== 'win32') return
   // WM_ACTIVATE reports WA_CLICKACTIVE for mouse activation.
   let pending = false
-  let pressed
+  let activationClick = false
   // A draggable caption consumes non-client clicks before they reach the page.
   for (const message of [0x00a1, 0x00a4, 0x00a7]) {
     window.hookWindowMessage(message, () => { pending = false })
@@ -65,20 +66,41 @@ function ignoreActivationClick(window) {
   })
   window.on('blur', () => {
     pending = false
-    pressed = undefined
+    activationClick = false
   })
-  window.webContents.on('before-mouse-event', (event, mouse) => {
+  window.webContents.on('before-mouse-event', (_, mouse) => {
     if (mouse.type === 'mouseDown') {
-      pressed = pending ? mouse.button : undefined
+      activationClick = pending && mouse.button === 'left'
       pending = false
     }
-    if (!pressed || mouse.button !== pressed) return
-    if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp' || mouse.type === 'contextMenu') {
-      event.preventDefault()
-      if (mouse.type === 'mouseUp') pressed = undefined
-    }
+  })
+  window.webContents.ipc.on('video-activation-click', event => {
+    event.returnValue = activationClick
+    activationClick = false
   })
 }
+
+// Hand the gesture to the same Windows move loop used by a caption drag.
+function createCaptionDrag() {
+  const user32 = require('koffi').load('user32.dll')
+  const keyState = user32.func('int16_t __stdcall GetAsyncKeyState(int key)')
+  const cursorPos = user32.func('int __stdcall GetCursorPos(void *point)')
+  const releaseCapture = user32.func('int __stdcall ReleaseCapture()')
+  const postMessage = user32.func('int __stdcall PostMessageW(uintptr_t hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
+  const WM_SYSCOMMAND = 0x0112
+  const SC_MOVE = 0xf010
+  const HTCAPTION = 2
+  return window => {
+    const point = Buffer.alloc(8)
+    if (!window.isFocused() || !(keyState(1) & 0x8000) || !cursorPos(point)) return
+    const handle = window.getNativeWindowHandle()
+    const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE()
+    const coords = (point.readInt32LE(4) << 16) | (point.readInt32LE(0) & 0xffff)
+    releaseCapture()
+    postMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, coords)
+  }
+}
+const captionDrag = process.platform === 'win32' ? createCaptionDrag() : null
 
 function createWindow(pendingVideo) {
   const initial = restoreBounds(settings.bounds, screen)
@@ -106,7 +128,7 @@ function createWindow(pendingVideo) {
     }
   })
 
-  ignoreActivationClick(window)
+  trackActivationClick(window)
   let readyToOpen = false
   let videoFolder
   const droppedFolders = new Map()
@@ -253,27 +275,18 @@ function createWindow(pendingVideo) {
   })
 
   let origin
-  let dragSize
-  let lastContentSize
   window.webContents.ipc.on('video-drag', (event, action, dx, dy) => {
     if (event.senderFrame !== window.webContents.mainFrame) return
+    if (captionDrag) {
+      if (action === 'caption' && !window.isFullScreen()) captionDrag(window)
+      return
+    }
     if (action === 'end' || window.isMaximized() || window.isFullScreen()) {
       origin = null
     } else if (action === 'start') {
       origin = window.getBounds()
-      const [width, height] = window.getContentSize()
-      // At fractional DPI the outer bounds round outwards as the window moves.
-      // Use the frameless client size to detect real resizes between drags.
-      if (width !== lastContentSize?.[0] || height !== lastContentSize?.[1]) {
-        dragSize = { width: origin.width, height: origin.height }
-        if (process.platform === 'win32' && !Number.isInteger(screen.getDisplayMatching(origin).scaleFactor)) {
-          dragSize.width = Math.floor((origin.width + width) / 2)
-          dragSize.height = Math.floor((origin.height + height) / 2)
-        }
-      }
     } else if (action === 'move' && origin && Number.isInteger(dx) && Number.isInteger(dy)) {
-      window.setBounds({ x: origin.x + dx, y: origin.y + dy, ...dragSize })
-      lastContentSize = window.getContentSize()
+      window.setPosition(origin.x + dx, origin.y + dy)
     }
   })
   window.webContents.once('did-finish-load', () => {

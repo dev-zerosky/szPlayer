@@ -31,7 +31,7 @@ async function stage() {
       IsPortable: false
     })
     assert.equal(manager.getAppId(), name)
-    assert.equal(manager.getCurrentVersion(), '0.1.13')
+    assert.equal(manager.getCurrentVersion(), '0.1.14')
     const update = await manager.checkForUpdatesAsync()
     assert.equal(update?.TargetFullRelease.FileName, archive)
     await manager.downloadUpdateAsync(update)
