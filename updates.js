@@ -1,25 +1,21 @@
-module.exports = function startUpdates(updater, args) {
-  const interval = 4 * 60 * 60 * 1000
-  let timer
-  function schedule(delay) {
-    clearTimeout(timer)
-    timer = setTimeout(check, delay)
-  }
-  function retry(error) {
-    if (error) console.warn('Update check failed:', error.message)
-    schedule(interval)
-  }
-  function check() {
+const { UpdateManager, HttpSource } = require('velopack')
+
+module.exports = function startUpdates() {
+  const feed = 'https://github.com/dev-zerosky/szPlayer/releases/latest/download/'
+  async function check() {
     try {
-      updater.setFeedURL({ url: 'https://github.com/dev-zerosky/szPlayer/releases/latest/download/' })
-      updater.checkForUpdates()
+      const manager = new UpdateManager(new HttpSource(feed))
+      if (manager.getUpdatePendingRestart()) return
+      const update = await manager.checkForUpdatesAsync()
+      if (update) {
+        await manager.downloadUpdateAsync(update)
+        // VelopackApp applies the package at the next startup.
+        return
+      }
     } catch (error) {
-      retry(error)
+      console.warn('Update check failed:', error.message)
     }
+    setTimeout(check, 4 * 60 * 60 * 1000).unref()
   }
-  updater.on('error', retry)
-  updater.on('update-not-available', () => retry())
-  // Squirrel applies the downloaded version on the next launch.
-  updater.on('update-downloaded', () => clearTimeout(timer))
-  schedule(args.includes('--squirrel-firstrun') ? 15000 : 1000)
+  setTimeout(check, 15000).unref()
 }

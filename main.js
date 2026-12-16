@@ -21,7 +21,7 @@ async function readNotices(credits) {
     ['szPlayer ' + version, path.join(__dirname, 'LICENSE')],
     ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
     ['electron-builder', tool('electron-builder')],
-    ['electron-winstaller', tool('electron-winstaller')]
+    ['Velopack', path.join(__dirname, 'assets', 'Velopack-LICENSE.txt')]
   ]
   return Promise.all(files.map(async ([name, file]) => ({
     name, text: await readFile(file, 'utf8').catch(() => null)
@@ -287,25 +287,15 @@ function createWindow(pendingVideo) {
 
 async function start() {
   if (app.isPackaged && process.platform === 'win32') {
-    const event = process.argv[1]
-    if (event === '--squirrel-obsolete') return app.quit()
-    if (['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall'].includes(event)) {
-      try {
-        if (event === '--squirrel-uninstall') await associations.unregister()
-        else await associations.register(process.execPath)
-      } catch (error) {
-        console.warn('File association registration:', error.message)
-      }
-      // Preserve the user's desktop and Start menu shortcut choices on update.
-      if (event === '--squirrel-updated') return app.quit()
-      const update = path.resolve(path.dirname(process.execPath), '..', 'Update.exe')
-      const action = event === '--squirrel-uninstall' ? '--removeShortcut' : '--createShortcut'
-      require('node:child_process').execFile(update, [action, path.basename(process.execPath)], error => {
-        if (error) console.error(error)
-        app.quit()
-      })
-      return
+    // Squirrel still calls the incoming executable during the transition.
+    if (process.argv[1] === '--squirrel-obsolete') return app.quit()
+    if (process.argv[1] === '--squirrel-updated') {
+      await associations.register(process.execPath).catch(console.warn)
+      return app.quit()
     }
+    require('velopack').VelopackApp.build()
+      .onBeforeUninstallFastCallback(associations.unregisterSync)
+      .run()
   }
   if (!app.requestSingleInstanceLock()) return app.quit()
   const pending = []
@@ -319,7 +309,8 @@ async function start() {
   ipcMain.handle('video-formats', () => associations.formats)
   if (app.isPackaged && process.platform === 'win32' &&
       require('node:fs').existsSync(path.resolve(path.dirname(process.execPath), '..', 'Update.exe'))) {
-    require('./updates')(require('electron').autoUpdater, process.argv)
+    associations.ensureRegistered(process.execPath).catch(console.warn)
+    require('./updates')()
     ipcMain.on('open-default-apps', event => {
       if (!players.has(event.sender)) return
       shell.openExternal(associations.settingsUrl).catch(error => console.warn(error.message))

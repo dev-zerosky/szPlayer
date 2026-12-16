@@ -44,12 +44,21 @@ async function register(exe, write = reg) {
   await add(registered, 'szPlayer', capabilities)
 }
 
-async function unregister() {
-  await Promise.allSettled([
-    reg('delete', registered, '/v', 'szPlayer', '/f'),
-    reg('delete', 'HKCU\\' + capabilities, '/f'),
-    reg('delete', classes + '\\' + progId, '/f')
-  ])
+async function ensureRegistered(exe) {
+  const command = classes + '\\' + progId + '\\shell\\open\\command'
+  const result = await reg('query', command, '/ve').catch(() => null)
+  if (!result?.stdout.trim().endsWith('"' + exe + '" -- "%1"')) await register(exe)
+}
+
+// Velopack exits immediately when its uninstall callback returns.
+function unregisterSync() {
+  const reg = (...args) => require('node:child_process').spawnSync(
+    path.join(process.env.SystemRoot, 'System32', 'reg.exe'), args,
+    { windowsHide: true, timeout: 2000 })
+
+  reg('delete', registered, '/v', 'szPlayer', '/f')
+  reg('delete', 'HKCU\\' + capabilities, '/f')
+  reg('delete', classes + '\\' + progId, '/f')
 }
 
 async function isDefault(ext, query = reg) {
@@ -97,4 +106,4 @@ function playbackHandler({ dialog, shell }, check = isDefault) {
   }
 }
 
-module.exports = { formats, settingsUrl, extension, videoArgument, register, unregister, isDefault, playbackHandler }
+module.exports = { formats, settingsUrl, extension, videoArgument, register, ensureRegistered, unregisterSync, isDefault, playbackHandler }

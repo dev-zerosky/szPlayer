@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -19,10 +19,6 @@
       {
         "from": "node_modules/electron-builder/LICENSE",
         "to": "licenses/electron-builder.txt"
-      },
-      {
-        "from": "node_modules/electron-winstaller/LICENSE",
-        "to": "licenses/electron-winstaller.txt"
       }
     ],
     "files": [
@@ -38,7 +34,9 @@
       "renderer.js",
       "context-menu.js",
       "style.css",
-      "LICENSE"
+      "LICENSE",
+      "assets/Velopack-LICENSE.txt",
+      "!node_modules/velopack/lib/native/!(*_win_x64_msvc).node"
     ],
     "win": {
       "icon": "assets/zerosky.ico",
@@ -47,7 +45,9 @@
   },
   "devDependencies": {
     "electron": "^42.0.0",
-    "electron-builder": "^26.18.0",
-    "electron-winstaller": "^5.4.4"
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "velopack": "1.2.161"
   }
 }
