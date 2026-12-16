@@ -1,6 +1,8 @@
 const input = document.querySelector('input')
 const video = document.querySelector('video')
 const message = document.querySelector('#status')
+const formats = window.player.formats()
+formats.then(list => { input.accept = ['video/*', ...list].join(',') })
 
 const appTitle = document.title
 let fileName = ''
@@ -13,21 +15,31 @@ function showMessage(text) {
 }
 
 window.addEventListener('keydown', event => {
+  if (event.ctrlKey && event.shiftKey && event.code === 'KeyD') {
+    event.preventDefault()
+    if (!event.repeat) window.player.openDefaultApps()
+    return
+  }
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (event.altKey || event.metaKey || event.shiftKey || !Number.isFinite(video.duration)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const seconds = event.ctrlKey ? 30 : 5
+    const target = video.currentTime + (event.key === 'ArrowLeft' ? -seconds : seconds)
+    video.currentTime = Math.max(0, Math.min(video.duration, target))
+    return
+  }
+
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') {
     event.preventDefault()
     if (!event.repeat) input.click()
   }
-})
+}, { capture: true })
 
 video.addEventListener('playing', () => {
-  document.title = fileName
   window.player.playing(fileName)
   showMessage('')
 })
-
-for (const event of ['pause', 'ended', 'emptied', 'error']) {
-  video.addEventListener(event, () => { document.title = appTitle })
-}
 
 input.addEventListener('change', () => {
   const file = input.files[0]
@@ -46,11 +58,13 @@ window.addEventListener('dragleave', event => {
   if (!event.relatedTarget) document.body.classList.remove('dragging')
 })
 
-window.addEventListener('drop', event => {
+window.addEventListener('drop', async event => {
   event.preventDefault()
   document.body.classList.remove('dragging')
-  const file = Array.from(event.dataTransfer.files).find(file =>
-    file.type.startsWith('video/') || /\.(mp4|m4v|webm|mkv|mov|avi|ogv|mpeg|mpg|ts|m2ts|wmv|flv|3gp)$/i.test(file.name)
+  const files = Array.from(event.dataTransfer.files)
+  const extensions = await formats
+  const file = files.find(file =>
+    file.type.startsWith('video/') || extensions.some(ext => file.name.toLowerCase().endsWith(ext))
   )
   if (file) playFile(file)
   else showMessage('동영상 파일을 놓아 주세요.')
@@ -60,8 +74,8 @@ window.player.onOpen(({ name, url }) => playFile({ name }, url))
 
 async function playFile(file, url) {
   if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
-  document.title = appTitle
   fileName = file.name
+  document.title = `${fileName} - ${appTitle}`
   showMessage('')
   video.src = url || URL.createObjectURL(file)
 
@@ -73,5 +87,6 @@ async function playFile(file, url) {
 }
 
 video.addEventListener('error', () => {
+  document.title = appTitle
   showMessage('동영상을 재생할 수 없습니다. 파일과 코덱을 확인하세요.')
 })

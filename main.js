@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
@@ -20,7 +20,9 @@ function openVideo(file) {
 }
 
 function createWindow() {
+  const titleWithVersion = title => `${title || 'szPlayer'} v${app.getVersion()}`
   const window = new BrowserWindow({
+    title: titleWithVersion('szPlayer'),
     icon: path.join(__dirname, 'assets', 'zerosky.ico'),
     width: 960,
     height: 600,
@@ -34,6 +36,10 @@ function createWindow() {
     }
   })
 
+  window.on('page-title-updated', (event, title) => {
+    event.preventDefault()
+    window.setTitle(titleWithVersion(title))
+  })
   player = window
   readyToOpen = false
   window.webContents.once('did-finish-load', () => {
@@ -69,9 +75,14 @@ async function start() {
     app.on('second-instance', (_, args) => openVideo(associations.videoArgument(args.slice(1))))
   }
   await app.whenReady()
+  ipcMain.handle('video-formats', () => associations.formats)
   if (app.isPackaged && process.platform === 'win32' &&
       require('node:fs').existsSync(path.resolve(path.dirname(process.execPath), '..', 'Update.exe'))) {
     require('./updates')(require('electron').autoUpdater, process.argv)
+    ipcMain.on('open-default-apps', event => {
+      if (event.sender !== player?.webContents) return
+      shell.openExternal(associations.settingsUrl).catch(error => console.warn(error.message))
+    })
     ipcMain.on('video-playing', (event, name) => {
       if (event.sender !== player?.webContents || typeof name !== 'string') return
       onPlayback(player, associations.extension(name))
