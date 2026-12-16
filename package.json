@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -13,7 +13,7 @@
     "dist:win": "electron-builder --win --dir --x64 && node installer.js && node verify-release.js"
   },
   "build": {
-    "appId": "com.skyze.szplayer",
+    "appId": "com.dev-zerosky.szplayer",
     "electronDist": "node_modules/electron/dist",
     "extraResources": [
       {

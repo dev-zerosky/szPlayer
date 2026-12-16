@@ -1,5 +1,9 @@
 # Run only inside a fresh, disposable Windows VM with an interactive desktop.
-param([Parameter(Mandatory)][switch]$DisposableGuest)
+param(
+  [Parameter(Mandatory)][switch]$DisposableGuest,
+  [ValidateSet('Fresh','Staged','Public')][string]$Mode = 'Fresh',
+  [string]$ExpectedHash
+)
 $ErrorActionPreference = 'Stop'
 if (!$DisposableGuest -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable Windows guest required' }
 $root = Join-Path $env:LOCALAPPDATA 'szplayer'
@@ -26,10 +30,39 @@ function Invoke-GuestProcess($file, $arguments) {
   $proc = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
   if (!$proc.WaitForExit(180000) -or $proc.ExitCode -ne 0) { throw "Failed to run $file" }
 }
+if ($Mode -ne 'Fresh') {
+  $setup = Join-Path $env:RUNNER_TEMP 'previous-setup.exe'
+  Invoke-WebRequest 'https://github.com/dev-zerosky/szPlayer/releases/download/v0.1.13/szPlayerSetup.exe' -OutFile $setup -MaximumRetryCount 3
+  if ((Get-FileHash $setup).Hash -ne 'c3ce2f566ba0d861cd9891923424412a8b26069db7dfe0187bee73a559615495') { throw 'Unexpected 0.1.13 installer' }
+}
 Invoke-GuestProcess $setup '--silent'
 $exe = Join-Path $root 'current\szPlayer.exe'
 if (!(Test-Path $exe) -or !(Test-Path "$root\Update.exe")) { throw 'Incomplete installation' }
 if (!(Get-Process szPlayer -ErrorAction SilentlyContinue)) { Start-Process $exe }
+if ($Mode -ne 'Fresh') {
+  $old = Wait-PlayerWindow '0.1.13'
+  $archive = "szplayer-$version-full.nupkg"
+  if ($Mode -eq 'Staged') {
+    # Use the installed Velopack layout and the unpublished feed, then let the app apply it.
+    $expectedHash = (Get-FileHash "$dist\velopack\$version\$archive").Hash
+    node "$PSScriptRoot/stage-update.cjs"
+    if ($LASTEXITCODE) { throw 'Staging failed' }
+  }
+  # In Public mode only the unmodified installed app checks GitHub and downloads.
+  if ($ExpectedHash -notmatch '^[a-f0-9]{64}$') { throw 'Missing package hash' }
+  $download = Join-Path $root "packages\$archive"
+  $deadline = (Get-Date).AddMinutes(4)
+  do {
+    Start-Sleep -Seconds 2
+    if ($old.HasExited) { throw '0.1.13 exited before download completed' }
+    $hash = (Get-FileHash $download -ErrorAction SilentlyContinue).Hash
+    if ($hash -eq $ExpectedHash) { break }
+  } until ((Get-Date) -gt $deadline)
+  if ($hash -ne $ExpectedHash) { throw 'No matching update downloaded' }
+  Write-Host "Verified $Mode download of $archive"
+  Close-PlayerWindow $old
+  Start-Process $exe
+}
 $first = Wait-PlayerWindow $version
 if ($first.Path -ne $exe) { throw 'Unexpected installation path' }
 $key = 'HKCU:\Software\Classes\szPlayer.Video\shell\open\command'
