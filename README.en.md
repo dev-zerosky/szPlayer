@@ -165,8 +165,8 @@ npm run dev
 npm run dist:win
 ```
 
-- **Installer** — Squirrel.Windows
-- **Output** — `dist/squirrel/<version>/szPlayerSetup.exe`
+- **Installer** — Velopack (vpk 1.2.161)
+- **Output** — `dist/velopack/<version>/szplayer-win-Setup.exe`
 - **For end users** — Only `szPlayerSetup.exe` is required.
 
 ---

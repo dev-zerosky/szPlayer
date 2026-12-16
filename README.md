@@ -165,8 +165,8 @@ npm run dev
 npm run dist:win
 ```
 
-- **설치 방식** — Squirrel.Windows
-- **생성 경로** — `dist/squirrel/<버전>/szPlayerSetup.exe`
+- **설치 방식** — Velopack (vpk 1.2.161)
+- **생성 경로** — `dist/velopack/<버전>/szplayer-win-Setup.exe`
 - **일반 설치에 필요한 파일** — `szPlayerSetup.exe` 하나
 
 ---

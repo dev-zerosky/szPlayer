@@ -165,8 +165,8 @@ npm run dev
 npm run dist:win
 ```
 
-- **安装方式** — Squirrel.Windows
-- **输出路径** — `dist/squirrel/<版本>/szPlayerSetup.exe`
+- **安装方式** — Velopack (vpk 1.2.161)
+- **输出路径** — `dist/velopack/<版本>/szplayer-win-Setup.exe`
 - **普通安装** — 只需 `szPlayerSetup.exe` 一个文件。
 
 ---
