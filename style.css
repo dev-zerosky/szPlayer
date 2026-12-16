@@ -219,6 +219,19 @@ body.idle #playlist-button:not(:hover) {
 #help p { margin: 8px 0; color: #bdc8d6; line-height: 1.6; }
 #help-content div { padding: 4px 0; flex-wrap: wrap; }
 #help kbd { font: inherit; font-size: 13px; background: #2a333f; padding: 3px 8px; border-radius: 5px; }
+#help footer { border-top: 1px solid #ffffff20; padding: 8px 16px; text-align: right; }
+#help #license-toggle { width: auto; padding: 0 12px; font-size: 14px; background: #253638; color: #91dfcf; }
+#help #license-toggle:hover { background: #314b4b; }
+#licenses:not([hidden]) { display: flex; flex-direction: column; min-height: 0; padding: 16px 22px 0; }
+#license-picker { width: 100%; flex: none; background: #293441; border-radius: 6px; padding: 8px; }
+#license-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  scrollbar-color: #566473 transparent;
+  user-select: text;
+  font: 13px/1.6 system-ui, sans-serif;
+}
 .context-menu [role="menuitem"] + [role="menuitemradio"] {
   border-top: 1px solid #ffffff26;
   margin-top: 3px;

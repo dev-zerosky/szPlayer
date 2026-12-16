@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -15,6 +15,16 @@
   "build": {
     "appId": "com.skyze.szplayer",
     "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": "node_modules/electron-builder/LICENSE",
+        "to": "licenses/electron-builder.txt"
+      },
+      {
+        "from": "node_modules/electron-winstaller/LICENSE",
+        "to": "licenses/electron-winstaller.txt"
+      }
+    ],
     "files": [
       "main.js",
       "playlist.js",

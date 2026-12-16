@@ -1,5 +1,13 @@
 {
   "ko": {
+    "licenses": "라이선스 정보",
+    "backHelp": "도움말로 돌아가기",
+    "credits": "Chromium 및 타사 구성 요소",
+    "component": "구성 요소 선택",
+    "loadingLicense": "라이선스를 불러오는 중…",
+    "licenseError": "라이선스 원문을 불러올 수 없습니다.",
+    "openOptions": "열기 옵션",
+    "multipleWindows": "여러 창 동시에 열기 허용",
     "help": "도움말",
     "helpOpen": "영상 영역에 파일을 끌어 놓으면 바로 재생합니다. 파일을 닫으면 대기 화면으로 돌아갑니다.",
     "seek5": "5초 뒤로 / 앞으로",
@@ -49,6 +57,14 @@
     "codec": "동영상을 재생할 수 없습니다. 파일과 코덱을 확인하세요."
   },
   "en": {
+    "licenses": "License Information",
+    "backHelp": "Back to Help",
+    "credits": "Chromium and third-party components",
+    "component": "Select a component",
+    "loadingLicense": "Loading licenses…",
+    "licenseError": "Could not load the license text.",
+    "openOptions": "Open Options",
+    "multipleWindows": "Allow Multiple Windows at Once",
     "help": "Help",
     "helpOpen": "Drop a file on the video area to play it. Close the file to return to the idle screen.",
     "seek5": "Back / forward 5 seconds",
@@ -98,6 +114,14 @@
     "codec": "Cannot play this video. Check the file and codec."
   },
   "ja": {
+    "licenses": "ライセンス情報",
+    "backHelp": "ヘルプに戻る",
+    "credits": "Chromium とサードパーティ製コンポーネント",
+    "component": "コンポーネントを選択",
+    "loadingLicense": "ライセンスを読み込んでいます…",
+    "licenseError": "ライセンス原文を読み込めませんでした。",
+    "openOptions": "開くときの設定",
+    "multipleWindows": "複数のウィンドウを同時に開くことを許可",
     "help": "ヘルプ",
     "helpOpen": "動画を再生画面にドロップすると再生が始まります。ファイルを閉じると待機画面に戻ります。",
     "seek5": "5秒戻る／進む",
@@ -147,6 +171,14 @@
     "codec": "動画を再生できません。ファイルとコーデックを確認してください。"
   },
   "zh-Hans": {
+    "licenses": "许可证信息",
+    "backHelp": "返回帮助",
+    "credits": "Chromium 和第三方组件",
+    "component": "选择组件",
+    "loadingLicense": "正在加载许可证…",
+    "licenseError": "无法加载许可证原文。",
+    "openOptions": "打开选项",
+    "multipleWindows": "允许同时打开多个窗口",
     "help": "帮助",
     "helpOpen": "将文件拖到视频区域即可播放。关闭文件后返回待机画面。",
     "seek5": "后退 / 前进 5 秒",

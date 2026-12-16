@@ -54,6 +54,11 @@ let listReady
 let idleTimer
 const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
 const locales = settings.locales
+let multipleWindows = settings.multipleWindows === true
+window.player.onWindowMode(enabled => {
+  multipleWindows = enabled
+  playerMenu.close()
+})
 let language, t
 function applyLanguage(code) {
   language = code
@@ -326,9 +331,84 @@ const videoScales = [0.5, 1, 2]
 const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
 const helpDialog = document.querySelector('#help')
 const helpContent = document.querySelector('#help-content')
+const licensePanel = document.querySelector('#licenses')
+const licenseToggle = document.querySelector('#license-toggle')
+const licensePicker = document.querySelector('#license-picker')
+const licenseText = document.querySelector('#license-text')
+let notices = []
+let licenseRequest = 0
+
+function showNotice() {
+  licenseText.textContent = notices[licensePicker.selectedIndex]?.text || t.licenseError
+  licenseText.scrollTop = 0
+}
+
+function helpPage(licenses) {
+  document.querySelector('#help-title').textContent = 'szPlayer · ' + (licenses ? t.licenses : t.help)
+  licenseToggle.textContent = licenses ? '← ' + t.backHelp : t.licenses
+  helpContent.hidden = licenses
+  licensePanel.hidden = !licenses
+  licenseRequest++
+  notices = []
+  licensePicker.replaceChildren()
+  licenseText.textContent = ''
+}
+
+licenseToggle.onclick = async () => {
+  helpPage(licensePanel.hidden)
+  if (licensePanel.hidden) return
+  const request = licenseRequest
+  licensePicker.setAttribute('aria-label', t.component)
+  licensePicker.disabled = true
+  licenseText.textContent = t.loadingLicense
+  try {
+    const entries = await window.player.licenses()
+    if (request !== licenseRequest) return
+    notices = entries
+    for (const entry of entries) licensePicker.add(new Option(entry.name + ' · MIT'))
+    licensePicker.add(new Option(t.credits + '…', 'credits'))
+    licensePicker.disabled = false
+    showNotice()
+  } catch {
+    if (request === licenseRequest) licenseText.textContent = t.licenseError
+  }
+}
+
+licensePicker.onchange = async () => {
+  if (licensePicker.value !== 'credits') return showNotice()
+  const request = licenseRequest
+  licensePicker.disabled = true
+  licenseText.textContent = t.loadingLicense
+  try {
+    const html = await window.player.chromiumNotices()
+    if (request !== licenseRequest) return
+    // Only copy notice text, never insert the supplied markup into the player.
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const group = document.createElement('optgroup')
+    group.label = t.credits
+    const start = notices.length
+    for (const product of doc.querySelectorAll('.product')) {
+      const name = product.querySelector('.title')?.textContent.trim()
+      const text = product.querySelector('.license')?.textContent.trim()
+      if (!name || !text) continue
+      notices.push({ name, text })
+      group.append(new Option(name))
+    }
+    if (notices.length === start) throw new Error('No credits')
+    licensePicker.remove(start)
+    licensePicker.append(group)
+    licensePicker.selectedIndex = start
+    showNotice()
+  } catch {
+    if (request === licenseRequest) licenseText.textContent = t.licenseError
+  } finally {
+    if (request === licenseRequest) licensePicker.disabled = false
+  }
+}
+helpDialog.addEventListener('close', () => helpPage(false))
 
 function showHelp() {
-  document.querySelector('#help-title').textContent = 'szPlayer · ' + t.help
+  helpPage(false)
   helpDialog.querySelector('button').setAttribute('aria-label', t.close)
   helpContent.replaceChildren()
   function append(tag, text) {
@@ -426,7 +506,10 @@ window.addEventListener('contextmenu', async event => {
   playerMenu.open(event, [
     { label: t.file, children: [
       { label: t.open, key: mod + 'O', command: 'open' },
-      { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo }
+      { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo },
+      { label: t.openOptions, children: [
+        { label: t.multipleWindows, command: 'multiple-windows', checked: multipleWindows }
+      ] }
     ] },
     { label: t.playback, children: [
       { label: t.toggle, key: 'Space', command: 'play-pause', disabled: !hasVideo },
@@ -461,11 +544,13 @@ async function runCommand(name) {
   if (helpDialog.open) {
     if (name === 'close') helpDialog.close()
     if (name === 'previous' || name === 'next') {
-      helpContent.scrollBy(0, (name === 'previous' ? -1 : 1) * helpContent.clientHeight * 0.9)
+      const pane = licensePanel.hidden ? helpContent : licenseText
+      pane.scrollBy(0, (name === 'previous' ? -1 : 1) * pane.clientHeight * 0.9)
     }
     return
   }
   if (name === 'help') return showHelp()
+  if (name === 'multiple-windows') return window.player.saveSettings({ multipleWindows: !multipleWindows })
   if (name.startsWith('language-')) {
     applyLanguage(name.slice(9))
     window.player.saveSettings({ language })

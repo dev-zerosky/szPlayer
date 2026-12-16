@@ -17,7 +17,7 @@ function playback(values, previous) {
   if (Number.isFinite(values?.volume) && values.volume >= 0 && values.volume <= 100) {
     result.volume = Math.round(values.volume * 100) / 100
   }
-  for (const key of ['muted', 'repeat']) {
+  for (const key of ['muted', 'repeat', 'multipleWindows']) {
     if (typeof values?.[key] === 'boolean') result[key] = values[key]
   }
   return result
@@ -87,6 +87,7 @@ function createSettings(directory, locale = 'en') {
   return {
     get bounds() { return bounds },
     get language() { return options.language },
+    get multipleWindows() { return options.multipleWindows === true },
     initialize(legacyMode) {
       if (!options.playlistMode) {
         options = playback({ playlistMode: legacyMode }, { ...options, playlistMode: 'off' })

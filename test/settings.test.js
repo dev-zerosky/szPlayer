@@ -11,6 +11,9 @@ test('migrate playlist preference once and restore settings', t => {
     fs.rmdirSync(dir)
   })
   const store = createSettings(dir, 'ko-KR')
+  assert.equal(store.multipleWindows, false)
+  store.update({ multipleWindows: true })
+  store.update({ multipleWindows: 'false' })
   assert.equal(store.language, 'ko')
   store.update({ language: 'en' })
   store.update({ language: 'invalid' })
@@ -21,9 +24,11 @@ test('migrate playlist preference once and restore settings', t => {
   store.setBounds(bounds)
   store.flush()
   const restored = createSettings(dir, 'ja-JP')
+  assert.equal(restored.multipleWindows, true)
   assert.equal(restored.language, 'en')
   assert.deepEqual(restored.initialize('off'), {
     language: 'en',
+    multipleWindows: true,
     playlistMode: 'folder', volume: 0, muted: true, repeat: true, migrated: true
   })
   assert.deepEqual(restored.bounds, bounds)

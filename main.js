@@ -1,34 +1,40 @@
 const { app, BrowserWindow, ipcMain, shell, Menu, dialog, screen } = require('electron')
 const { createSettings, restoreBounds, stableBounds } = require('./settings')
 const path = require('node:path')
+const { readFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
 const playlist = require('./playlist')
 const locales = require('./locales.json')
 const onPlayback = associations.playbackHandler(require('electron'))
-let pendingVideo
-let player
-let readyToOpen = false
-let videoFolder
-const droppedFolders = new Map()
+const players = new Map()
+let settings
 
-function openVideo(file) {
-  if (!readyToOpen || !player || player.isDestroyed()) {
-    if (file) pendingVideo = file
-    return
-  }
-  if (file) {
-    droppedFolders.clear()
-    videoFolder = path.dirname(file)
-    player.webContents.send('open-video', {
-      name: path.basename(file), url: pathToFileURL(file).href
-    })
-  }
-  if (player.isMinimized()) player.restore()
-  player.focus()
+async function readNotices(credits) {
+  const runtime = path.dirname(process.execPath)
+  if (credits) return readFile(path.join(runtime, 'LICENSES.chromium.html'), 'utf8')
+  const tool = name => app.isPackaged
+    ? path.join(process.resourcesPath, 'licenses', name + '.txt')
+    : path.join(__dirname, 'node_modules', name, 'LICENSE')
+  const files = [
+    ['szPlayer ' + require('./package.json').version, path.join(__dirname, 'LICENSE')],
+    ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
+    ['electron-builder', tool('electron-builder')],
+    ['electron-winstaller', tool('electron-winstaller')]
+  ]
+  return Promise.all(files.map(async ([name, file]) => ({
+    name, text: await readFile(file, 'utf8').catch(() => null)
+  })))
 }
 
-async function chooseVideo(window, t) {
+function launch(file) {
+  const target = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+  const open = target && players.get(target.webContents)
+  if (!open || settings.multipleWindows) createWindow(file)
+  else open(file)
+}
+
+async function chooseVideo(window, t, openVideo) {
   const result = await dialog.showOpenDialog(window, {
     title: t.openVideo, properties: ['openFile'],
     filters: [
@@ -39,9 +45,15 @@ async function chooseVideo(window, t) {
   if (!result.canceled && !window.isDestroyed()) openVideo(result.filePaths[0])
 }
 
-function createWindow() {
-  const settings = createSettings(app.getPath('userData'), app.getPreferredSystemLanguages()[0] || app.getLocale())
+function createWindow(pendingVideo) {
   const initial = restoreBounds(settings.bounds, screen)
+  if (players.size && !settings.bounds?.maximized) {
+    const area = screen.getDisplayMatching(initial).workArea
+    for (const [axis, size] of [['x', 'width'], ['y', 'height']]) {
+      const next = initial[axis] + 28
+      initial[axis] = next + initial[size] <= area[axis] + area[size] ? next : area[axis]
+    }
+  }
   const titleWithVersion = title => `${title || 'szPlayer'} v${app.getVersion()}`
   const window = new BrowserWindow({
     title: titleWithVersion('szPlayer'),
@@ -58,11 +70,65 @@ function createWindow() {
     }
   })
 
+  let readyToOpen = false
+  let videoFolder
+  const droppedFolders = new Map()
+
+  function openVideo(file) {
+    if (!readyToOpen || window.isDestroyed()) {
+      if (file) pendingVideo = file
+      return
+    }
+    if (file) {
+      droppedFolders.clear()
+      videoFolder = path.dirname(file)
+      window.webContents.send('open-video', {
+        name: path.basename(file), url: pathToFileURL(file).href
+      })
+    }
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  }
+
+  const contents = window.webContents
+  contents.ipc.handle('license-notices', event => {
+    if (event.senderFrame === contents.mainFrame) return readNotices(false)
+  })
+  contents.ipc.handle('chromium-notices', event => {
+    if (event.senderFrame === contents.mainFrame) return readNotices(true)
+  })
+  players.set(contents, openVideo)
+  window.once('closed', () => players.delete(contents))
+
+  window.webContents.ipc.handle('playlist-drop', (event, files) => {
+    if (event.senderFrame !== window.webContents.mainFrame || !Array.isArray(files)) return []
+    return files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
+      .map(file => {
+        const url = pathToFileURL(file).href
+        droppedFolders.set(url, path.dirname(file))
+        return { name: path.basename(file), url }
+      })
+  })
+  window.webContents.ipc.handle('playlist-files', (event, name, mode, url) => {
+    if (event.senderFrame !== window.webContents.mainFrame ||
+        typeof name !== 'string' || path.basename(name) !== name || !associations.extension(name)) return []
+    if (droppedFolders.has(url)) videoFolder = droppedFolders.get(url)
+    if (!videoFolder) return []
+    return playlist.listVideos(videoFolder, name, mode)
+  })
+
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
     event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales }
   })
   window.webContents.ipc.on('settings-update', (event, values) => {
-    if (event.senderFrame === window.webContents.mainFrame) settings.update(values)
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    const previous = settings.multipleWindows
+    settings.update(values)
+    if (previous !== settings.multipleWindows) {
+      for (const target of players.keys()) {
+        if (!target.isDestroyed()) target.send('window-mode', settings.multipleWindows)
+      }
+    }
   })
 
   // Windows can round the window frame differently at fractional display scales.
@@ -115,7 +181,7 @@ function createWindow() {
   })
 
   window.webContents.ipc.on('choose-video', event => {
-    if (event.senderFrame === window.webContents.mainFrame) chooseVideo(window, locales[settings.language])
+    if (event.senderFrame === window.webContents.mainFrame) chooseVideo(window, locales[settings.language], openVideo)
   })
 
   window.webContents.ipc.on('resize-player', (event, width, height) => {
@@ -147,8 +213,6 @@ function createWindow() {
       window.setPosition(origin[0] + dx, origin[1] + dy)
     }
   })
-  player = window
-  readyToOpen = false
   window.webContents.once('did-finish-load', () => {
     readyToOpen = true
     const file = pendingVideo
@@ -177,44 +241,34 @@ async function start() {
       })
       return
     }
-    if (!app.requestSingleInstanceLock()) return app.quit()
-    pendingVideo = associations.videoArgument(process.argv.slice(1))
-    app.on('second-instance', (_, args) => openVideo(associations.videoArgument(args.slice(1))))
   }
+  if (!app.requestSingleInstanceLock()) return app.quit()
+  const pending = []
+  app.on('second-instance', (_, args) => {
+    const file = associations.videoArgument(args.slice(1))
+    if (settings) launch(file)
+    else pending.push(file)
+  })
   await app.whenReady()
+  settings = createSettings(app.getPath('userData'), app.getPreferredSystemLanguages()[0] || app.getLocale())
   ipcMain.handle('video-formats', () => associations.formats)
-  ipcMain.handle('playlist-drop', (event, files) => {
-    if (event.senderFrame !== player?.webContents.mainFrame || !Array.isArray(files)) return []
-    return files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
-      .map(file => {
-        const url = pathToFileURL(file).href
-        droppedFolders.set(url, path.dirname(file))
-        return { name: path.basename(file), url }
-      })
-  })
-  ipcMain.handle('playlist-files', (event, name, mode, url) => {
-    if (event.senderFrame !== player?.webContents.mainFrame ||
-        typeof name !== 'string' || path.basename(name) !== name || !associations.extension(name)) return []
-    if (droppedFolders.has(url)) videoFolder = droppedFolders.get(url)
-    if (!videoFolder) return []
-    return playlist.listVideos(videoFolder, name, mode)
-  })
   if (app.isPackaged && process.platform === 'win32' &&
       require('node:fs').existsSync(path.resolve(path.dirname(process.execPath), '..', 'Update.exe'))) {
     require('./updates')(require('electron').autoUpdater, process.argv)
     ipcMain.on('open-default-apps', event => {
-      if (event.sender !== player?.webContents) return
+      if (!players.has(event.sender)) return
       shell.openExternal(associations.settingsUrl).catch(error => console.warn(error.message))
     })
     ipcMain.on('video-playing', (event, name) => {
-      if (event.sender !== player?.webContents || typeof name !== 'string') return
-      onPlayback(player, associations.extension(name))
+      if (!players.has(event.sender) || typeof name !== 'string') return
+      onPlayback(BrowserWindow.fromWebContents(event.sender), associations.extension(name))
     })
   }
   if (!app.isPackaged && process.argv.includes('--dev')) {
     require('./dev-watch')()
   }
-  createWindow()
+  createWindow(associations.videoArgument(process.argv.slice(1)))
+  for (const file of pending) launch(file)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
