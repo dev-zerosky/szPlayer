@@ -1,0 +1,12 @@
+{
+  "ko": [
+    ["Windows 창 맞춤", "영상 화면을 드래그해 창을 화면 가장자리에 맞추거나 위쪽으로 끌어 최대화할 수 있습니다."],
+    ["도움말 버튼", "최소화 버튼 왼쪽에 물음표 버튼을 추가했습니다. 클릭하면 `F1`과 같은 도움말이 열립니다."],
+    ["첫 클릭 동작 개선", "다른 창에서 돌아오면 재생바와 재생목록은 첫 클릭부터 작동합니다. 영상 화면을 클릭해 창을 활성화할 때는 재생 상태가 바뀌지 않습니다."]
+  ],
+  "en": [
+    ["Windows Snap", "Drag the video to a screen edge to snap the window, or to the top to maximize it."],
+    ["Help button", "A new question mark button to the left of Minimize opens the same help dialog as `F1`."],
+    ["First-click behavior", "Playback controls and the playlist respond to the first click when you return to the player. Clicking the video to focus the window no longer toggles playback."]
+  ]
+}

@@ -22,6 +22,8 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag mismatch' }
+      - name: Format bilingual release notes
+        run: node .github/release-notes/render.cjs release-notes.md
       - run: npm ci --no-fund --no-audit
       - run: node node_modules/electron/install.js
       - run: node --test "test/*.test.js"
@@ -49,7 +51,7 @@ jobs:
           node verify-release.js
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$dir/szplayer-win-Setup.exe" "$dir/szPlayerSetup.exe"
-          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes "Windows x64 · Velopack. 영상 영역 드래그로 Windows 창 맞춤을 사용할 수 있습니다. 타이틀바에 도움말 버튼을 추가하고 포커스를 되찾는 첫 클릭 동작을 개선했습니다. Added Windows Snap for video dragging, a title bar Help button and improved first-click behavior. 0.1.12 이하 사용자는 기존 버전을 제거한 후 szPlayerSetup.exe를 설치하세요. 자동 전환은 지원하지 않습니다. If using 0.1.12 or earlier, uninstall it first and run szPlayerSetup.exe. Future updates use Velopack." "$dir/szPlayerSetup.exe" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "szPlayer $version" --notes-file release-notes.md "$dir/szPlayerSetup.exe" "$dir/releases.win.json" "$dir/szplayer-$version-full.nupkg"
       - name: Verify public downloads
         id: verify
         shell: pwsh
