@@ -1,10 +1,125 @@
+function setupPreview(seek, popup, time) {
+  const canvas = popup.querySelector('canvas')
+  const label = popup.querySelector('span')
+  const context = canvas.getContext('2d', { alpha: false })
+  let source, target, requested, pending, release, lastSeek = 0
+  let enabled = settings.thumbnails !== false
+  let hoverTimer, ready = false
+
+  function dispose() {
+    clearTimeout(pending)
+    clearTimeout(release)
+    if (source) {
+      source.onloadedmetadata = source.onseeked = source.onerror = null
+      source.removeAttribute('src')
+      source.load()
+      source = null
+    }
+    canvas.hidden = true
+    canvas.width = canvas.height = 0
+  }
+
+  function hide() {
+    clearTimeout(hoverTimer)
+    ready = false
+    popup.hidden = true
+    canvas.hidden = true
+    clearTimeout(pending)
+    clearTimeout(release)
+    if (source) release = setTimeout(dispose, 5000)
+  }
+
+  function reset() {
+    hide()
+    dispose()
+  }
+
+  function draw() {
+    if (!ready || !source || popup.hidden || source.seeking || source.readyState < 2) return
+    const scale = Math.min(380 / source.videoWidth, 214 / source.videoHeight, 1)
+    canvas.width = Math.max(1, Math.round(source.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(source.videoHeight * scale))
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    canvas.hidden = false
+  }
+
+  // Seek only the muted, detached decoder. Coalesce rapid pointer moves.
+  function update() {
+    if (!ready || popup.hidden) return
+    if (!source) {
+      source = document.createElement('video')
+      source.muted = true
+      source.preload = 'metadata'
+      source.onloadedmetadata = update
+      source.onseeked = () => {
+        draw()
+        if (requested !== target) schedule()
+      }
+      source.onerror = dispose
+      source.src = video.src
+      return
+    }
+    if (!source.readyState || source.seeking) return
+    if (source.readyState >= 2 && Math.abs(source.currentTime - target) < 0.01) return draw()
+    lastSeek = performance.now()
+    requested = target
+    source.currentTime = requested
+  }
+
+  function schedule() {
+    clearTimeout(pending)
+    pending = setTimeout(update, Math.max(0, 80 - (performance.now() - lastSeek)))
+  }
+
+  function move(event) {
+    if (event.pointerType !== 'mouse' || event.buttons !== 0) return hide()
+    if (seek.disabled || video.error || !Number.isFinite(video.duration) || !video.duration) return reset()
+    const rect = seek.getBoundingClientRect()
+    const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
+    // Match the 12px range thumb's travel, including at the two endpoints.
+    const fraction = Math.max(0, Math.min(1, (x - 6) / Math.max(1, rect.width - 12)))
+    const seconds = fraction * video.duration
+    popup.style.setProperty('--pointer', x + 'px')
+    label.textContent = time(seconds)
+    if (popup.hidden && enabled && video.videoWidth) {
+      // Wait once per hover, even when the pointer keeps moving.
+      hoverTimer = setTimeout(() => {
+        ready = true
+        update()
+      }, 150)
+    }
+    popup.hidden = false
+    clearTimeout(release)
+    if (!enabled || !video.videoWidth) return
+    target = Math.min(seconds, Math.max(0, video.duration - 0.01))
+    if (ready) schedule()
+  }
+
+  seek.addEventListener('pointerdown', hide)
+  seek.addEventListener('pointermove', move)
+  seek.addEventListener('pointerleave', hide)
+  seek.addEventListener('pointercancel', hide)
+  window.addEventListener('blur', hide)
+  video.addEventListener('error', reset)
+  video.addEventListener('emptied', reset)
+  return {
+    reset,
+    get enabled() { return enabled },
+    toggle() {
+      enabled = !enabled
+      reset()
+      window.player.saveSettings({ thumbnails: enabled })
+    }
+  }
+}
+
 function createControls() {
   const $ = selector => document.querySelector(selector)
   const buttons = Object.fromEntries([...document.querySelectorAll('[data-cmd]')].map(b => [b.dataset.cmd, b]))
   const seek = $('#seek')
   const volume = $('#volume')
   const clock = $('#clock')
-  const hover = $('#hover-time')
+  const preview = setupPreview(seek, $('#hover-time'), time)
   const osd = $('#osd')
   const captions = $('#captions')
   const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]
@@ -19,6 +134,36 @@ function createControls() {
   let clearedAt = null
   let activeUrl = ''
   let metadataReady = false
+  let saving = false
+  let clickTimer
+
+  function canCapture() {
+    return !saving && !video.error && video.readyState >= 2 && video.videoWidth > 0
+  }
+
+  async function captureFrame() {
+    if (!canCapture()) return
+    const canvas = document.createElement('canvas')
+    const name = fileName
+    const timestamp = Math.round(video.currentTime * 1000)
+    saving = true
+    buttons.capture.disabled = true
+    try {
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      canvas.getContext('2d').drawImage(video, 0, 0)
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const status = await window.player.saveFrame(bytes, name, timestamp)
+      if (status) notice(status)
+    } catch {
+      notice('captureError')
+    } finally {
+      canvas.width = canvas.height = 0
+      saving = false
+      buttons.capture.disabled = !canCapture()
+    }
+  }
 
   function time(seconds) {
     const n = Number.isFinite(seconds) ? Math.floor(Math.max(0, seconds)) : 0
@@ -71,6 +216,7 @@ function createControls() {
   function refresh() {
     const ready = Boolean(video.src && !video.error)
     const labels = {
+      capture: t.capture + ' (C)',
       open: t.open + ' (' + mod + 'O)', previous: t.previous + ' (PgUp)', next: t.next + ' (PgDn)',
       'play-pause': ready ? t.toggle + ' (Space)' : t.open, mute: t.mute + ' (M)',
       loop: t.loop + ' (' + mod + 'L)', speed: t.speed, subtitle: t.subtitle + ' (S)',
@@ -83,6 +229,7 @@ function createControls() {
     buttons.previous.disabled = previousIndex() < 0
     buttons.next.disabled = nextIndex() >= items.length
     buttons.subtitle.disabled = !ready
+    buttons.capture.disabled = !canCapture()
     buttons.ab.disabled = !ready || !Number.isFinite(video.duration)
     buttons.ab.textContent = a === null ? 'A–B' : b === null ? 'A–' : 'A↔B'
     buttons.speed.textContent = speed + '×'
@@ -135,6 +282,8 @@ function createControls() {
     savedAt = Date.now()
   }
   function reset() {
+    clearTimeout(clickTimer)
+    preview.reset()
     savePosition()
     metadataReady = false
     clearedAt = null
@@ -202,16 +351,23 @@ function createControls() {
   function menu() {
     return [
       { label: t.speed, children: rateMenu() },
+      { label: t.capture, command: 'capture', key: 'C', disabled: !canCapture() },
       { label: t.subtitle, children: subMenu() },
       { label: t.ab, children: [
         { label: t.markA, command: 'markA', key: 'A', disabled: !video.src },
         { label: t.markB, command: 'markB', key: 'B', disabled: a === null },
         { label: t.resetAB, command: 'resetAB', key: 'R', disabled: a === null }
       ] },
+      { label: t.thumbnails, command: 'thumbnails', checked: preview.enabled },
       { label: t.pinned, command: 'pinned', key: 'T', checked: pinned }
     ]
   }
   function command(key) {
+    if (key === 'capture') {
+      captureFrame()
+      return true
+    }
+    if (key === 'play-pause' || key === 'fullscreen') clearTimeout(clickTimer)
     if (key.startsWith('speed-')) {
       const value = Number(key.slice(6))
       if (!speeds.includes(value)) return true
@@ -221,6 +377,9 @@ function createControls() {
     } else if (key === 'mute') {
       video.muted = !video.muted
       notify(video.muted ? t.mute : t.volume + '  ' + Math.round(video.volume * 100) + '%')
+    } else if (key === 'thumbnails') {
+      preview.toggle()
+      notify(t.thumbnails + '  ' + (preview.enabled ? t.onLabel : t.offLabel))
     } else if (key === 'pinned') {
       pinned = !pinned
       window.player.saveSettings({ pinned })
@@ -251,7 +410,7 @@ function createControls() {
     if (event.isComposing || event.altKey || event.shiftKey) return
     const ctrl = event.ctrlKey || event.metaKey
     let key = ctrl ? (event.code === 'KeyU' ? 'subOpen' : null) :
-      ({ KeyM: 'mute', KeyT: 'pinned', KeyS: 'subShow', KeyA: 'markA', KeyB: 'markB', KeyR: 'resetAB', Backslash: 'speed-1' })[event.code]
+      ({ KeyC: 'capture', KeyM: 'mute', KeyT: 'pinned', KeyS: 'subShow', KeyA: 'markA', KeyB: 'markB', KeyR: 'resetAB', Backslash: 'speed-1' })[event.code]
     if (!ctrl && ['BracketLeft', 'BracketRight'].includes(event.code)) {
       const index = speeds.indexOf(speed) + (event.code === 'BracketRight' ? 1 : -1)
       key = 'speed-' + speeds[Math.max(0, Math.min(speeds.length - 1, index))]
@@ -271,9 +430,19 @@ function createControls() {
       else runCommand(key)
     }
   }
-  video.addEventListener('click', event => {
-    if (!event.defaultPrevented && event.button === 0 && video.src) runCommand('play-pause')
+  video.addEventListener('mousedown', event => {
+    if (event.detail === 2) clearTimeout(clickTimer)
   })
+  video.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || !video.src || event.detail > 1) return
+    clearTimeout(clickTimer)
+    clickTimer = setTimeout(() => runCommand('play-pause'), settings.doubleClickMs)
+  })
+  video.addEventListener('dblclick', event => {
+    clearTimeout(clickTimer)
+    if (!event.defaultPrevented && event.button === 0) runCommand('fullscreen')
+  })
+  window.addEventListener('blur', () => clearTimeout(clickTimer))
   $('#screen').addEventListener('wheel', event => {
     if (event.ctrlKey || !event.deltaY || helpDialog.open) return
     event.preventDefault()
@@ -285,14 +454,6 @@ function createControls() {
     paintTime()
     notify(clock.textContent)
   }
-  seek.onpointermove = event => {
-    if (seek.disabled) return
-    const x = event.offsetX
-    hover.hidden = false
-    hover.textContent = time(x / seek.clientWidth * video.duration)
-    hover.style.left = Math.max(44, Math.min(x, seek.clientWidth - 44)) + 'px'
-  }
-  seek.onpointerleave = () => { hover.hidden = true }
   video.addEventListener('loadedmetadata', () => {
     if (!activeUrl || activeUrl !== video.src) return
     metadataReady = true
@@ -322,7 +483,7 @@ function createControls() {
     if (video.paused) savePosition()
   })
   video.addEventListener('volumechange', updateVolume)
-  for (const type of ['durationchange', 'emptied', 'error']) video.addEventListener(type, refresh)
+  for (const type of ['durationchange', 'loadeddata', 'canplay', 'emptied', 'error']) video.addEventListener(type, refresh)
   document.addEventListener('fullscreenchange', refresh)
   window.addEventListener('beforeunload', () => savePosition(true))
   refresh()

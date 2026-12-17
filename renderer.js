@@ -374,6 +374,63 @@ rebuildList()
 const videoScales = [0.5, 1, 2]
 const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
 const helpDialog = document.querySelector('#help')
+const failure = document.querySelector('#failure')
+const external = document.querySelector('#external')
+let diagnosis
+
+function clearFailure() {
+  diagnosis = null
+  failure.close()
+}
+
+function showFailure() {
+  const { info, code, silentVideo } = diagnosis
+  const reason = info?.issue || (code === 2 ? 'networkError' : code === 3 ? 'decodeError'
+    : silentVideo ? 'noPicture' : /MPEG-4 Visual|XVID|DIVX|DX50/i.test(info?.video || '') ? 'legacyVideo' : 'codec')
+  failure.querySelector('h1').textContent = t.playbackIssue
+  failure.querySelector('bdi').textContent = fileName
+  failure.querySelector('#failure-reason').textContent = t[reason]
+  const list = failure.querySelector('dl')
+  list.replaceChildren()
+  for (const key of ['container', 'video', 'audio']) {
+    const term = document.createElement('dt')
+    const value = document.createElement('dd')
+    term.textContent = t[key]
+    value.textContent = info ? info[key] || t.unknownCodec : '…'
+    list.append(term, value)
+  }
+  failure.querySelector('form button').textContent = t.close
+  external.textContent = t.externalPlayer
+  external.disabled = !info
+  external.hidden = !!info && !info.external
+  failure.querySelector('#failure-note').textContent = !info ? t.inspecting : info.external ? t.pickPlayer : ''
+  if (!failure.open) failure.showModal()
+}
+
+async function diagnose(code, silentVideo = false) {
+  const url = video.src
+  if (!url || code === 1 || (diagnosis && !diagnosis.silentVideo)) return
+  const pending = diagnosis = { url, code, silentVideo }
+  if (!silentVideo) showFailure()
+  const info = await window.player.mediaInfo(url).catch(() => ({}))
+  if (pending !== diagnosis || video.src !== url) return
+  pending.info = info
+  if (silentVideo) {
+    if (!info.video || video.videoWidth) return clearFailure()
+    video.pause()
+  }
+  if (silentVideo || failure.open) showFailure()
+}
+
+external.onclick = async () => {
+  const target = diagnosis
+  if (!target?.info?.external || video.src !== target.url) return
+  external.disabled = true
+  const accepted = await window.player.openWith(target.url).catch(() => false)
+  if (target !== diagnosis) return
+  external.disabled = false
+  if (!accepted) failure.querySelector('#failure-note').textContent = t.externalError
+}
 const helpContent = document.querySelector('#help-content')
 const licensePanel = document.querySelector('#licenses')
 const licenseToggle = document.querySelector('#license-toggle')
@@ -409,7 +466,7 @@ licenseToggle.onclick = async () => {
     const entries = await window.player.licenses()
     if (request !== licenseRequest) return
     notices = entries
-    for (const entry of entries) licensePicker.add(new Option(entry.name + ' · MIT'))
+    for (const entry of entries) licensePicker.add(new Option(entry.name + ' · ' + entry.license))
     licensePicker.add(new Option(t.credits + '…', 'credits'))
     licensePicker.disabled = false
     showNotice()
@@ -484,7 +541,8 @@ function showHelp() {
   append('h2', t.size)
   shortcut(t.videoSize + ' ' + videoScales.map(n => n * 100 + '%').join(' / '), '1 / 2 / 3')
   shortcut(t.maximize, '4')
-  shortcut(t.fullscreen, 'Enter')
+  shortcut(t.capture, 'C')
+  shortcut(t.fullscreen, 'Enter / ' + t.doubleClick)
   append('h2', t.playlist)
   shortcut(t.showList, mod + 'P')
   shortcut(t.previous + ' / ' + t.next, 'PgUp / PgDn')
@@ -514,7 +572,7 @@ async function resizePlayer(key) {
 }
 
 window.addEventListener('keydown', event => {
-  if (helpDialog.open) return
+  if (helpDialog.open || failure.open) return
   if (controls.keydown(event)) return
   if (/^[1-4]$/.test(event.key) && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
@@ -547,7 +605,7 @@ window.addEventListener('keydown', event => {
 
 window.addEventListener('contextmenu', async event => {
   event.preventDefault()
-  if (helpDialog.open) return
+  if (helpDialog.open || failure.open) return
   playerMenu.close()
   const row = event.target.closest('#tracks button')
   if (row) {
@@ -560,7 +618,8 @@ window.addEventListener('contextmenu', async event => {
   playerMenu.open(event, [
     { label: t.file, children: [
       { label: t.open, key: mod + 'O', command: 'open' },
-      { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo },
+      ...(diagnosis && (!diagnosis.silentVideo || diagnosis.info) ? [{ label: t.playbackIssue, command: 'diagnosis' }] : []),
+      { label: t.close, key: mod + 'W', command: 'close', disabled: !video.src },
       { label: t.openOptions, children: [
         { label: t.multipleWindows, command: 'multiple-windows', checked: multipleWindows },
         { label: t.resume, command: 'resume', checked: controls.resumeEnabled() },
@@ -598,6 +657,12 @@ window.addEventListener('contextmenu', async event => {
 window.player.onCommand(runCommand)
 async function runCommand(name) {
   playerMenu.close()
+  if (failure.open) {
+    if (name === 'close') failure.close()
+    if (name !== 'open') return
+    failure.close()
+  }
+  if (name === 'diagnosis' && diagnosis) return showFailure()
   if (helpDialog.open) {
     if (name === 'close') helpDialog.close()
     if (name === 'previous' || name === 'next') {
@@ -625,6 +690,7 @@ async function runCommand(name) {
   if (name === 'next') return selectTrack(nextIndex())
   if (name.startsWith('mode-')) return changeMode(name.slice(5))
   if (name === 'close' && video.src) {
+    clearFailure()
     controls.reset()
     releaseFrame()
     video.pause()
@@ -668,7 +734,7 @@ let pendingSubtitle
 window.addEventListener('drop', async event => {
   event.preventDefault()
   delete document.body.dataset.drop
-  if (helpDialog.open) return
+  if (helpDialog.open || failure.open) return
   const files = Array.from(event.dataTransfer.files)
   if (panel.contains(event.target)) {
     const token = revision
@@ -709,6 +775,7 @@ window.player.onOpen(({ name, url }) => {
 
 async function playFile(file, url, fromList = false, subtitle) {
   if (!fromList || video.src !== url || video.error) {
+    clearFailure()
     controls.reset()
     holdFrame()
     if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
@@ -729,8 +796,13 @@ async function playFile(file, url, fromList = false, subtitle) {
   }
 }
 
+video.addEventListener('loadeddata', () => {
+  if (!video.videoWidth && video.src) diagnose(0, true)
+})
+
 video.addEventListener('error', () => {
+  if (!video.error || video.error.code === 1) return
   releaseFrame()
   document.title = appTitle
-  controls.notice('codec')
+  diagnose(video.error.code)
 })

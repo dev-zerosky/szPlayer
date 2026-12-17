@@ -19,7 +19,7 @@ function playback(values, previous) {
     result.volume = Math.round(values.volume * 100) / 100
   }
   if (Number.isFinite(values?.speed) && values.speed >= 0.25 && values.speed <= 4) result.speed = values.speed
-  for (const key of ['muted', 'repeat', 'multipleWindows', 'resume', 'pinned', 'captions']) {
+  for (const key of ['muted', 'repeat', 'multipleWindows', 'resume', 'pinned', 'captions', 'thumbnails']) {
     if (typeof values?.[key] === 'boolean') result[key] = values[key]
   }
   return result

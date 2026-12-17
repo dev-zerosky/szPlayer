@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -27,6 +27,8 @@
     ],
     "files": [
       "main.js",
+      "media-info.js",
+      "open-with.js",
       "playlist.js",
       "settings.js",
       "locales.json",
@@ -64,6 +66,7 @@
   },
   "dependencies": {
     "koffi": "3.5.0",
+    "mediainfo.js": "0.3.9",
     "velopack": "1.2.161"
   }
 }

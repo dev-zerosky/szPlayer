@@ -1,0 +1,14 @@
+{
+  "ko": [
+    ["탐색바 미리보기", "탐색바에 마우스를 올리면 시간이 바로 표시되고 150ms 후 썸네일을 불러옵니다. 드래그나 터치 중에는 숨겨지며, 재생 메뉴에서 미리보기를 끌 수 있습니다."],
+    ["화면 캡처", "재생바의 카메라 버튼이나 `C` 키로 자막과 조작 버튼을 제외한 현재 영상 프레임을 원본 해상도의 PNG로 저장할 수 있습니다."],
+    ["전체화면 전환", "영상을 더블클릭하면 재생 또는 일시정지 상태를 유지한 채 전체화면과 창 모드를 전환합니다."],
+    ["재생 문제 안내", "재생에 실패하면 확인된 파일 형식과 코덱, 가능한 원인을 안내합니다. 다른 플레이어를 선택해 열거나 파일 메뉴에서 상세 정보를 다시 확인할 수 있습니다."]
+  ],
+  "en": [
+    ["Timeline previews", "Hover over the timeline to see the time immediately. Thumbnails start loading after 150 ms and stay hidden during dragging or touch input. Turn previews off in the Playback menu."],
+    ["Frame capture", "Use the camera button or press `C` to save the current frame as a full-resolution PNG without subtitles or player controls."],
+    ["Full screen", "Double-click the video to switch between full screen and windowed mode without changing the playback state."],
+    ["Playback diagnostics", "When playback fails, the player shows detected formats, codecs and possible causes. Choose another player to open the file or revisit the details from the File menu."]
+  ]
+}

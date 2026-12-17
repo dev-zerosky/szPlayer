@@ -1,11 +1,13 @@
 const { app, BrowserWindow, ipcMain, shell, Menu, dialog, screen } = require('electron')
 const { createSettings, restoreBounds, stableBounds } = require('./settings')
 const path = require('node:path')
-const { readFile } = require('node:fs/promises')
+const { readFile, writeFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
 const playlist = require('./playlist')
 const subtitles = require('./subtitles')
+const { probe } = require('./media-info')
+const openWith = require('./open-with')
 const locales = require('./locales.json')
 const { version } = require('./package.json')
 const onPlayback = associations.playbackHandler(require('electron'))
@@ -22,11 +24,12 @@ async function readNotices(credits) {
     ['szPlayer ' + version, path.join(__dirname, 'LICENSE')],
     ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
     ['electron-builder', tool('electron-builder')],
+    ['MediaInfo.js', path.join(__dirname, 'node_modules', 'mediainfo.js', 'LICENSE.txt'), 'BSD-2-Clause'],
     ['Koffi', app.isPackaged ? tool('koffi') : path.join(__dirname, 'node_modules', 'koffi', 'LICENSE.txt')],
     ['Velopack', path.join(__dirname, 'assets', 'Velopack-LICENSE.txt')]
   ]
-  return Promise.all(files.map(async ([name, file]) => ({
-    name, text: await readFile(file, 'utf8').catch(() => null)
+  return Promise.all(files.map(async ([name, file, license = 'MIT']) => ({
+    name, license, text: await readFile(file, 'utf8').catch(() => null)
   })))
 }
 
@@ -155,6 +158,54 @@ function createWindow(pendingVideo) {
   }
 
   const contents = window.webContents
+  const doubleClickMs = process.platform === 'win32'
+    ? require('koffi').load('user32.dll').func('uint32_t __stdcall GetDoubleClickTime()')()
+    : 500
+  let savingFrame = false
+  contents.ipc.handle('save-frame', async (event, bytes, name, timestamp) => {
+    if (event.senderFrame !== contents.mainFrame || savingFrame ||
+        !(bytes instanceof Uint8Array) || bytes.byteLength > 160 * 1024 * 1024 ||
+        !Buffer.from(bytes.subarray(0, 8)).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ||
+        typeof name !== 'string' || !/^\d{1,12}$/.test(String(timestamp))) return 'captureError'
+    savingFrame = true
+    try {
+      const stem = path.parse(name).name.replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 80) || 'szPlayer'
+      const result = await dialog.showSaveDialog(window, {
+        title: locales[settings.language].capture,
+        defaultPath: stem + '-' + timestamp + '.png',
+        filters: [{ name: 'PNG', extensions: ['png'] }]
+      })
+      if (result.canceled) return null
+      if (path.extname(result.filePath).toLowerCase() !== '.png') return 'captureError'
+      await writeFile(result.filePath, bytes)
+      return 'captureSaved'
+    } catch {
+      return 'captureError'
+    } finally {
+      savingFrame = false
+    }
+  })
+  let inspection, choosingPlayer = false
+  window.once('closed', () => inspection?.abort())
+  contents.ipc.handle('media-info', async (event, url) => {
+    const file = knownVideos.get(url)
+    if (event.senderFrame !== contents.mainFrame || !file || !associations.extension(file)) return {}
+    inspection?.abort()
+    inspection = new AbortController()
+    const details = await probe(file, inspection.signal).catch(() => ({}))
+    return { ...details, external: !details.issue && knownVideos.get(url) === file }
+  })
+  contents.ipc.handle('open-with', async (event, url) => {
+    if (event.senderFrame !== contents.mainFrame || choosingPlayer || !knownVideos.has(url)) return false
+    choosingPlayer = true
+    try {
+      return await openWith(window, knownVideos.get(url), dialog, locales[settings.language])
+    } catch {
+      return false
+    } finally {
+      choosingPlayer = false
+    }
+  })
   contents.ipc.handle('subtitle', async (event, action, value) => {
     if (event.senderFrame !== contents.mainFrame) return null
     try {
@@ -219,7 +270,7 @@ function createWindow(pendingVideo) {
 
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
     event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales,
-      title: window.getTitle(), maximized: window.isMaximized() }
+      title: window.getTitle(), maximized: window.isMaximized(), doubleClickMs }
   })
   window.webContents.ipc.on('settings-update', (event, values) => {
     if (event.senderFrame !== window.webContents.mainFrame) return

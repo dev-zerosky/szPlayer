@@ -55,6 +55,9 @@ window.addEventListener('click', event => {
 }, true)
 
 contextBridge.exposeInMainWorld('player', {
+  saveFrame: (bytes, name, timestamp) => ipcRenderer.invoke('save-frame', bytes, name, timestamp),
+  mediaInfo: url => ipcRenderer.invoke('media-info', url),
+  openWith: url => ipcRenderer.invoke('open-with', url),
   position: (url, seconds, closing) => ipcRenderer.sendSync('position', url, seconds, closing),
   findSubtitle: url => ipcRenderer.invoke('subtitle', 'auto', url),
   chooseSubtitle: () => ipcRenderer.invoke('subtitle', 'choose'),
