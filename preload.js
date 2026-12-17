@@ -1,12 +1,10 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
-// Keep native video controls and ordinary clicks available.
+// Only the video itself can start a window drag.
 let drag
 let suppressClick = false
 function isVideoSurface(event) {
-  const video = event.target
-  return video instanceof HTMLVideoElement &&
-    (!video.controls || video.getBoundingClientRect().bottom - event.clientY >= 84)
+  return event.target instanceof HTMLVideoElement
 }
 window.addEventListener('pointerdown', event => {
   suppressClick = false
@@ -57,6 +55,10 @@ window.addEventListener('click', event => {
 }, true)
 
 contextBridge.exposeInMainWorld('player', {
+  position: (url, seconds, closing) => ipcRenderer.sendSync('position', url, seconds, closing),
+  findSubtitle: url => ipcRenderer.invoke('subtitle', 'auto', url),
+  chooseSubtitle: () => ipcRenderer.invoke('subtitle', 'choose'),
+  dropSubtitle: file => ipcRenderer.invoke('subtitle', 'drop', webUtils.getPathForFile(file)),
   loadSettings: legacyMode => ipcRenderer.sendSync('settings-init', legacyMode),
   saveSettings: values => ipcRenderer.send('settings-update', values),
   showTrackMenu: () => ipcRenderer.invoke('track-menu'),

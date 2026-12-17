@@ -34,12 +34,10 @@ video.addEventListener('loadeddata', () => {
   // A paused video may already have submitted its only frame.
   frameTimer = setTimeout(releaseFrame, 500)
 })
-const message = document.querySelector('#status')
 const formats = window.player.formats()
 
 const appTitle = document.title
 let fileName = ''
-let messageTimer
 const panel = document.querySelector('#playlist')
 const panelButton = document.querySelector('#playlist-button')
 const divider = document.querySelector('#divider')
@@ -52,6 +50,7 @@ let resumeIndex = 0
 let revision = 0
 let listReady
 let idleTimer
+let controls
 const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
 const locales = settings.locales
 const fullBar = document.querySelector('#title-bar')
@@ -126,6 +125,7 @@ function applyLanguage(code) {
   const note = tracks.querySelector('p')
   if (note) note.textContent = t[note.dataset.message]
   highlight(false)
+  controls?.refresh()
 }
 applyLanguage(settings.language)
 if (settings.migrated) localStorage.removeItem('playlist-mode')
@@ -149,6 +149,7 @@ video.addEventListener('pause', showControls)
 video.addEventListener('playing', showControls)
 
 function highlight(scroll = true) {
+  controls?.refresh()
   count.textContent = current >= 0 ? (current + 1) + ' / ' + items.length : items.length ? items.length + (language === 'ko' ? '개' : '') : ''
   tracks.querySelector('[aria-current]')?.removeAttribute('aria-current')
   const row = tracks.children[current]
@@ -205,6 +206,7 @@ function clearList(text) {
   items = []
   current = -1
   resumeIndex = 0
+  controls?.refresh()
   count.textContent = ''
   const note = document.createElement('p')
   note.dataset.message = text
@@ -365,15 +367,9 @@ divider.addEventListener('lostpointercapture', () => {
   window.player.saveSettings({ playlistWidth: panel.offsetWidth })
 })
 video.addEventListener('ended', () => {
-  if (!video.loop) selectTrack(nextIndex())
+  if (!controls.repeatEnd() && !video.loop) selectTrack(nextIndex())
 })
 rebuildList()
-
-function showMessage(text) {
-  clearTimeout(messageTimer)
-  message.textContent = text
-  if (text) messageTimer = setTimeout(() => { message.textContent = '' }, 3500)
-}
 
 const videoScales = [0.5, 1, 2]
 const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
@@ -479,6 +475,12 @@ function showHelp() {
   shortcut(t.loop, mod + 'L')
   shortcut(t.seek5, '← / →')
   shortcut(t.seek30, mod + '← / ' + mod + '→')
+  shortcut(t.volume + ' / ' + t.mute, t.wheel + ' / M')
+  shortcut(t.speed, '[ / ] / \\')
+  shortcut(t.markA + ' / ' + t.markB + ' / ' + t.resetAB, 'A / B / R')
+  shortcut(t.pinned, 'T')
+  shortcut(t.subOpen + ' / ' + t.subShow, mod + 'U / S')
+  append('p', t.helpExtra)
   append('h2', t.size)
   shortcut(t.videoSize + ' ' + videoScales.map(n => n * 100 + '%').join(' / '), '1 / 2 / 3')
   shortcut(t.maximize, '4')
@@ -513,6 +515,7 @@ async function resizePlayer(key) {
 
 window.addEventListener('keydown', event => {
   if (helpDialog.open) return
+  if (controls.keydown(event)) return
   if (/^[1-4]$/.test(event.key) && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
     if (!event.repeat) runCommand('size-' + event.key)
@@ -536,6 +539,7 @@ window.addEventListener('keydown', event => {
     const seconds = event.ctrlKey ? 30 : 5
     const target = video.currentTime + (event.key === 'ArrowLeft' ? -seconds : seconds)
     video.currentTime = Math.max(0, Math.min(video.duration, target))
+    controls.seekNotice()
     return
   }
 
@@ -558,12 +562,15 @@ window.addEventListener('contextmenu', async event => {
       { label: t.open, key: mod + 'O', command: 'open' },
       { label: t.close, key: mod + 'W', command: 'close', disabled: !hasVideo },
       { label: t.openOptions, children: [
-        { label: t.multipleWindows, command: 'multiple-windows', checked: multipleWindows }
+        { label: t.multipleWindows, command: 'multiple-windows', checked: multipleWindows },
+        { label: t.resume, command: 'resume', checked: controls.resumeEnabled() },
+        { label: t.clearPositions, command: 'clearPositions' }
       ] }
     ] },
     { label: t.playback, children: [
       { label: t.toggle, key: 'Space', command: 'play-pause', disabled: !hasVideo },
       { label: t.loop, key: mod + 'L', command: 'loop', checked: video.loop },
+      ...controls.menu(),
       { label: t.size, children: [
         ...videoScales.map((scale, index) => ({
           label: t.videoSize + ' ' + scale * 100 + '%', key: String(index + 1),
@@ -600,6 +607,7 @@ async function runCommand(name) {
     return
   }
   if (name === 'help') return showHelp()
+  if (controls.command(name)) return
   if (name === 'multiple-windows') return window.player.saveSettings({ multipleWindows: !multipleWindows })
   if (name.startsWith('language-')) {
     applyLanguage(name.slice(9))
@@ -617,6 +625,7 @@ async function runCommand(name) {
   if (name === 'next') return selectTrack(nextIndex())
   if (name.startsWith('mode-')) return changeMode(name.slice(5))
   if (name === 'close' && video.src) {
+    controls.reset()
     releaseFrame()
     video.pause()
     if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
@@ -625,24 +634,23 @@ async function runCommand(name) {
     fileName = ''
     rebuildList()
     document.title = appTitle
-    showMessage('')
   } else if (name === 'loop') {
     video.loop = !video.loop
+    controls.refresh()
     window.player.saveSettings({ repeat: video.loop })
-    showMessage(video.loop ? t.loopOn : t.loopOff)
+    controls.loopNotice()
   } else if (name === 'play-pause' && video.src && !video.error) {
     if (!video.paused) return video.pause()
     try {
       await video.play()
     } catch (error) {
-      if (error.name !== 'AbortError') showMessage(t.error)
+      if (error.name !== 'AbortError') controls.notice('error')
     }
   }
 }
 
 video.addEventListener('playing', () => {
   window.player.playing(fileName)
-  showMessage('')
 })
 
 window.addEventListener('dragover', event => {
@@ -656,6 +664,7 @@ window.addEventListener('dragleave', event => {
   if (!event.relatedTarget) delete document.body.dataset.drop
 })
 
+let pendingSubtitle
 window.addEventListener('drop', async event => {
   event.preventDefault()
   delete document.body.dataset.drop
@@ -665,7 +674,7 @@ window.addEventListener('drop', async event => {
     const token = revision
     const [dropped] = await Promise.all([window.player.playlistDrop(files), listReady])
     if (token !== revision) return
-    if (!dropped.length) return showMessage(t.dropVideo)
+    if (!dropped.length) return controls.notice('dropVideo')
     const key = url => window.player.windows ? url.toLowerCase() : url
     const known = new Set(items.map(item => key(item.url)))
     const previous = items.length
@@ -675,29 +684,38 @@ window.addEventListener('drop', async event => {
       if (key(item.url) === key(video.src)) current = items.length
       items.push(item)
     }
-    if (previous === items.length) return showMessage(t.duplicate)
+    if (previous === items.length) return controls.notice('duplicate')
     renderList()
     tracks.children[previous].scrollIntoView({ block: 'nearest' })
     return
   }
   const extensions = await formats
+  const subtitle = files.find(file => /\.(srt|vtt|smi|sami)$/i.test(file.name))
   const file = files.find(file =>
     file.type.startsWith('video/') || extensions.some(ext => file.name.toLowerCase().endsWith(ext))
   )
-  if (!file) return showMessage(t.dropVideo)
-  if (!window.player.drop(file)) playFile(file)
+  if (!file && subtitle && video.src) return controls.drop(subtitle)
+  if (!file) return controls.notice('dropVideo')
+  if (window.player.drop(file)) pendingSubtitle = subtitle && { video: file.name, file: subtitle }
+  else playFile(file, undefined, false, subtitle)
 })
 
-window.player.onOpen(({ name, url }) => playFile({ name }, url))
+controls = createControls()
+window.player.onOpen(({ name, url }) => {
+  const subtitle = pendingSubtitle?.video === name ? pendingSubtitle.file : null
+  pendingSubtitle = null
+  playFile({ name }, url, false, subtitle)
+})
 
-async function playFile(file, url, fromList = false) {
+async function playFile(file, url, fromList = false, subtitle) {
   if (!fromList || video.src !== url || video.error) {
+    controls.reset()
     holdFrame()
     if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
     fileName = file.name
     document.title = `${fileName} - ${appTitle}`
-    showMessage('')
     video.src = url || URL.createObjectURL(file)
+    controls.start(subtitle)
     if (!lastFrame.hidden) {
       frameRequest = video.requestVideoFrameCallback(releaseFrame)
     }
@@ -707,12 +725,12 @@ async function playFile(file, url, fromList = false) {
   try {
     await video.play()
   } catch (error) {
-    if (error.name === 'NotAllowedError') showMessage(t.play)
+    if (error.name === 'NotAllowedError') controls.notice('play')
   }
 }
 
 video.addEventListener('error', () => {
   releaseFrame()
   document.title = appTitle
-  showMessage(t.codec)
+  controls.notice('codec')
 })

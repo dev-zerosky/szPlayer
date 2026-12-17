@@ -3,7 +3,7 @@
   "productName": "szPlayer",
   "author": "dev-zerosky",
   "description": "szPlayer",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -36,6 +36,8 @@
       "updates.js",
       "index.html",
       "renderer.js",
+      "controls.js",
+      "subtitles.js",
       "context-menu.js",
       "style.css",
       "LICENSE",
@@ -45,6 +47,15 @@
     "win": {
       "icon": "assets/zerosky.ico",
       "signExecutable": false
+    }
+  },
+  "overrides": {
+    "@electron/asar": "4.3.4",
+    "glob": "15.0.5",
+    "minimatch@>=7": "11.0.13",
+    "tar": "8.1.9",
+    "app-builder-lib": {
+      "semver": "7.8.6"
     }
   },
   "devDependencies": {

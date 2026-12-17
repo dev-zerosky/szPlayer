@@ -5,6 +5,7 @@ const { readFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
 const associations = require('./associations')
 const playlist = require('./playlist')
+const subtitles = require('./subtitles')
 const locales = require('./locales.json')
 const { version } = require('./package.json')
 const onPlayback = associations.playbackHandler(require('electron'))
@@ -129,6 +130,8 @@ function createWindow(pendingVideo) {
   })
 
   trackActivationClick(window)
+  window.setAlwaysOnTop(settings.pinned)
+  const knownVideos = new Map()
   let readyToOpen = false
   let videoFolder
   const droppedFolders = new Map()
@@ -139,6 +142,8 @@ function createWindow(pendingVideo) {
       return
     }
     if (file) {
+      knownVideos.clear()
+      knownVideos.set(pathToFileURL(file).href, file)
       droppedFolders.clear()
       videoFolder = path.dirname(file)
       window.webContents.send('open-video', {
@@ -150,6 +155,36 @@ function createWindow(pendingVideo) {
   }
 
   const contents = window.webContents
+  contents.ipc.handle('subtitle', async (event, action, value) => {
+    if (event.senderFrame !== contents.mainFrame) return null
+    try {
+      if (action === 'auto') {
+        const file = knownVideos.get(value)
+        return file ? await subtitles.find(file) : null
+      }
+      if (action === 'choose') {
+        const result = await dialog.showOpenDialog(window, {
+          properties: ['openFile'], filters: [{ name: locales[settings.language].subtitle, extensions: subtitles.formats }]
+        })
+        if (result.canceled) return null
+        value = result.filePaths[0]
+      } else if (action !== 'drop') return null
+      return await subtitles.load(value)
+    } catch {
+      return { error: true }
+    }
+  })
+  contents.ipc.on('position', (event, url, seconds, closing) => {
+    let position = 0
+    if (event.senderFrame === contents.mainFrame && typeof url === 'string' && url.startsWith('file:')) {
+      if (seconds === undefined) position = settings.position(url)
+      else {
+        settings.remember(url, seconds)
+        if (closing) settings.flush()
+      }
+    }
+    event.returnValue = position
+  })
   contents.ipc.handle('license-notices', event => {
     if (event.senderFrame === contents.mainFrame) return readNotices(false)
   })
@@ -164,16 +199,22 @@ function createWindow(pendingVideo) {
     return files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
       .map(file => {
         const url = pathToFileURL(file).href
+        knownVideos.set(url, file)
         droppedFolders.set(url, path.dirname(file))
         return { name: path.basename(file), url }
       })
   })
-  window.webContents.ipc.handle('playlist-files', (event, name, mode, url) => {
+  window.webContents.ipc.handle('playlist-files', async (event, name, mode, url) => {
     if (event.senderFrame !== window.webContents.mainFrame ||
         typeof name !== 'string' || path.basename(name) !== name || !associations.extension(name)) return []
     if (droppedFolders.has(url)) videoFolder = droppedFolders.get(url)
     if (!videoFolder) return []
-    return playlist.listVideos(videoFolder, name, mode)
+    const folder = videoFolder
+    const items = await playlist.listVideos(folder, name, mode)
+    if (folder === videoFolder) {
+      for (const item of items) knownVideos.set(item.url, path.join(folder, item.name))
+    }
+    return items
   })
 
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
@@ -184,6 +225,11 @@ function createWindow(pendingVideo) {
     if (event.senderFrame !== window.webContents.mainFrame) return
     const previous = settings.multipleWindows
     settings.update(values)
+    if (typeof values?.pinned === 'boolean') window.setAlwaysOnTop(values.pinned)
+    if (values?.clearPositions === true) {
+      settings.clearPositions()
+      settings.flush()
+    }
     if (previous !== settings.multipleWindows) {
       for (const target of players.keys()) {
         if (!target.isDestroyed()) target.send('window-mode', settings.multipleWindows)

@@ -1,0 +1,18 @@
+{
+  "ko": [
+    ["재생바", "새 재생바에서 재생 위치, 볼륨, 재생 속도를 조절하고 이전·다음 영상으로 이동할 수 있습니다."],
+    ["구간 반복", "`A`와 `B`로 반복할 구간을 정하고 `R`로 해제할 수 있습니다."],
+    ["자막", "영상과 이름이 같은 SRT, VTT, SMI, SAMI 자막을 자동으로 불러옵니다. `Ctrl+U`로 다른 자막을 열고 `S`로 표시 여부를 바꿀 수 있습니다."],
+    ["이어보기", "최근 영상 100개의 재생 위치를 기억합니다. 파일 → 열기 옵션에서 이어보기를 끄거나 기록을 지울 수 있습니다."],
+    ["항상 위에 표시", "제목 표시줄의 핀 버튼이나 `T`로 창을 다른 창 위에 고정할 수 있습니다."],
+    ["화면 안내", "재생 상태와 오류 안내를 영상 왼쪽 상단에 통일했습니다."]
+  ],
+  "en": [
+    ["Playback controls", "Use the new control bar to seek, change volume and playback speed, and skip to the previous or next video."],
+    ["A–B repeat", "Press `A` and `B` to mark a section, then `R` to clear it."],
+    ["Subtitles", "Matching SRT, VTT, SMI and SAMI files load automatically. Press `Ctrl+U` to open another subtitle file or `S` to toggle captions."],
+    ["Resume playback", "The player remembers positions for the last 100 videos. Disable resume or clear the history under File → Open options."],
+    ["Always on top", "Use the title bar pin or press `T` to keep the player above other windows."],
+    ["On-screen messages", "Playback notices and errors now appear together in the upper-left corner of the video."]
+  ]
+}

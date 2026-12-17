@@ -1,4 +1,5 @@
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
 const path = require('node:path')
 const { modes } = require('./playlist')
 const locales = require('./locales.json')
@@ -17,7 +18,8 @@ function playback(values, previous) {
   if (Number.isFinite(values?.volume) && values.volume >= 0 && values.volume <= 100) {
     result.volume = Math.round(values.volume * 100) / 100
   }
-  for (const key of ['muted', 'repeat', 'multipleWindows']) {
+  if (Number.isFinite(values?.speed) && values.speed >= 0.25 && values.speed <= 4) result.speed = values.speed
+  for (const key of ['muted', 'repeat', 'multipleWindows', 'resume', 'pinned', 'captions']) {
     if (typeof values?.[key] === 'boolean') result[key] = values[key]
   }
   return result
@@ -66,13 +68,16 @@ function createSettings(directory, locale = 'en') {
     options.language = defaultLanguage(locale)
   }
   let bounds = saved?.window
+  const positions = new Map(Object.entries(saved?.positions || {}).filter(([key, value]) =>
+    /^[a-f0-9]{64}$/.test(key) && Number.isFinite(value) && value > 0).slice(-100))
+  const keyFor = url => createHash('sha256').update(process.platform === 'win32' ? url.toLowerCase() : url).digest('hex')
   let timer
 
   function flush() {
     clearTimeout(timer)
     const temp = file + '.' + process.pid + '.tmp'
     try {
-      fs.writeFileSync(temp, JSON.stringify({ ...options, window: bounds }, null, 2) + '\n')
+      fs.writeFileSync(temp, JSON.stringify({ ...options, positions: Object.fromEntries(positions), window: bounds }, null, 2) + '\n')
       fs.renameSync(temp, file)
     } catch (error) {
       console.warn('Cannot save settings:', error.message)
@@ -88,6 +93,20 @@ function createSettings(directory, locale = 'en') {
     get bounds() { return bounds },
     get language() { return options.language },
     get multipleWindows() { return options.multipleWindows === true },
+    get pinned() { return options.pinned === true },
+    position(url) { return options.resume === false ? 0 : positions.get(keyFor(url)) || 0 },
+    remember(url, seconds) {
+      if (options.resume === false || !Number.isFinite(seconds)) return
+      const key = keyFor(url)
+      positions.delete(key)
+      if (seconds > 0) positions.set(key, seconds)
+      if (positions.size > 100) positions.delete(positions.keys().next().value)
+      schedule()
+    },
+    clearPositions() {
+      positions.clear()
+      schedule()
+    },
     initialize(legacyMode) {
       if (!options.playlistMode) {
         options = playback({ playlistMode: legacyMode }, { ...options, playlistMode: 'off' })
