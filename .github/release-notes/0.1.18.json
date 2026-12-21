@@ -1,0 +1,12 @@
+{
+  "ko": [
+    ["클릭 반응 개선", "영상 화면을 한 번 클릭하면 즉시 재생하거나 일시정지합니다. 더블클릭으로 전체화면을 전환하면 원래 재생 상태로 돌아갑니다."],
+    ["탐색기 정렬 연동", "재생목록을 만들 때 열린 Windows 탐색기 창의 정렬 기준과 방향을 기본으로 따릅니다. 정렬 정보를 확인할 수 없으면 파일 이름 오름차순으로 표시합니다."],
+    ["재생목록 정렬 메뉴", "우클릭 → 재생목록 → 정렬 방식에서 이름, 수정한 날짜, 만든 날짜, 크기와 정렬 방향을 선택할 수 있습니다. 선택한 설정은 다음 실행에도 유지됩니다."]
+  ],
+  "en": [
+    ["Faster playback controls", "Click the video once to play or pause immediately. Double-clicking toggles full screen and restores the previous playback state."],
+    ["File Explorer sorting", "New playlists follow the sort column and direction of the open Windows File Explorer window by default. If that information is unavailable, files are sorted by name in ascending order."],
+    ["Playlist sorting menu", "Right-click and choose Playlist → Sort by to sort by name, date modified, date created or size in either direction. The player remembers your choice between sessions."]
+  ]
+}

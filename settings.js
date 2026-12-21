@@ -1,11 +1,13 @@
 const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const path = require('node:path')
-const { modes } = require('./playlist')
+const { modes, sortModes } = require('./playlist')
 const locales = require('./locales.json')
 
 function playback(values, previous) {
   const result = { ...previous }
+  if (sortModes.includes(values?.playlistSort)) result.playlistSort = values.playlistSort
+  if (typeof values?.playlistDescending === 'boolean') result.playlistDescending = values.playlistDescending
   if (typeof values?.language === 'string' && Object.hasOwn(locales, values.language)) {
     result.language = values.language
   }

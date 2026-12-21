@@ -135,7 +135,7 @@ function createControls() {
   let activeUrl = ''
   let metadataReady = false
   let saving = false
-  let clickTimer
+  let firstClick
 
   function canCapture() {
     return !saving && !video.error && video.readyState >= 2 && video.videoWidth > 0
@@ -282,7 +282,7 @@ function createControls() {
     savedAt = Date.now()
   }
   function reset() {
-    clearTimeout(clickTimer)
+    firstClick = null
     preview.reset()
     savePosition()
     metadataReady = false
@@ -367,7 +367,7 @@ function createControls() {
       captureFrame()
       return true
     }
-    if (key === 'play-pause' || key === 'fullscreen') clearTimeout(clickTimer)
+    if (key === 'play-pause' || key === 'fullscreen') firstClick = null
     if (key.startsWith('speed-')) {
       const value = Number(key.slice(6))
       if (!speeds.includes(value)) return true
@@ -430,19 +430,25 @@ function createControls() {
       else runCommand(key)
     }
   }
-  video.addEventListener('mousedown', event => {
-    if (event.detail === 2) clearTimeout(clickTimer)
-  })
   video.addEventListener('click', event => {
-    if (event.defaultPrevented || event.button !== 0 || !video.src || event.detail > 1) return
-    clearTimeout(clickTimer)
-    clickTimer = setTimeout(() => runCommand('play-pause'), settings.doubleClickMs)
+    if (event.detail > 1) return
+    firstClick = null
+    if (event.defaultPrevented || event.button !== 0 || !video.src || video.error) return
+    const before = { paused: video.paused, position: video.currentTime }
+    runCommand('play-pause')
+    firstClick = before
   })
   video.addEventListener('dblclick', event => {
-    clearTimeout(clickTimer)
-    if (!event.defaultPrevented && event.button === 0) runCommand('fullscreen')
+    if (event.defaultPrevented || event.button !== 0) return
+    if (firstClick?.paused) {
+      video.pause()
+      if (video.readyState && video.currentTime !== firstClick.position) video.currentTime = firstClick.position
+    } else if (firstClick && video.paused) {
+      runCommand('play-pause')
+    }
+    runCommand('fullscreen')
   })
-  window.addEventListener('blur', () => clearTimeout(clickTimer))
+  window.addEventListener('blur', () => { firstClick = null })
   $('#screen').addEventListener('wheel', event => {
     if (event.ctrlKey || !event.deltaY || helpDialog.open) return
     event.preventDefault()

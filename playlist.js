@@ -1,4 +1,6 @@
-const { readdir } = require('node:fs/promises')
+const { readdir, stat } = require('node:fs/promises')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { extension } = require('./associations')
@@ -9,6 +11,65 @@ const modes = {
   folder: '폴더 내 모든 동영상 추가'
 }
 const order = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
+const sortModes = ['explorer', 'name', 'modified', 'created', 'size']
+const columns = new Map([
+  ['itemnamedisplay', 'name'], ['filename', 'name'], ['datemodified', 'modified'],
+  ['datecreated', 'created'], ['size', 'size']
+])
+
+function parseSort(value) {
+  const match = /^prop:([+-]?)System\.(\w+)(?:;|$)/i.exec(value.trim())
+  const key = match && columns.get(match[2].toLowerCase())
+  return key ? { key, descending: match[1] === '-' } : { key: 'name', descending: false }
+}
+
+// Only return the sort property of the matching view. Never interpolate a path into script text.
+const readView = `
+$ErrorActionPreference = 'Stop'
+$shell = New-Object -ComObject Shell.Application
+foreach ($view in $shell.Windows()) {
+  try {
+    if (!$view.LocationURL) { continue }
+    $uri = [uri]$view.LocationURL
+    if ($uri.IsFile -and $uri.LocalPath.TrimEnd(92) -eq $env:SZPLAYER_FOLDER.TrimEnd(92)) {
+      $view.Document.SortColumns
+      break
+    }
+  } catch { continue }
+}`
+
+async function explorerSort(folder) {
+  if (process.platform !== 'win32' || !folder) return parseSort('')
+  try {
+    const exe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const { stdout } = await promisify(execFile)(exe, ['-NoProfile', '-NonInteractive', '-Command', readView],
+      { windowsHide: true, timeout: 3000, maxBuffer: 4096, env: { ...process.env, SZPLAYER_FOLDER: folder } })
+    return parseSort(stdout)
+  } catch {
+    return parseSort('')
+  }
+}
+
+async function sortVideos(files, key, descending, folder) {
+  if (files.length < 2) return files
+  if (key === 'explorer') ({ key, descending } = await explorerSort(folder))
+  const field = { modified: 'mtimeMs', created: 'birthtimeMs', size: 'size' }[key]
+  const rows = files.map(file => ({ file, name: path.basename(file) }))
+  if (field) {
+    for (let i = 0; i < rows.length; i += 16) {
+      await Promise.all(rows.slice(i, i + 16).map(async row => {
+        try { row.value = (await stat(row.file))[field] } catch { /* Keep unavailable files last. */ }
+      }))
+    }
+  }
+  const sign = descending ? -1 : 1
+  rows.sort((a, b) => {
+    if (field && (a.value == null) !== (b.value == null)) return a.value == null ? 1 : -1
+    if (field && a.value !== b.value) return sign * (a.value - b.value)
+    return (field ? 1 : sign) * order.compare(a.name, b.name)
+  })
+  return rows.map(row => row.file)
+}
 
 function series(name) {
   const stem = path.parse(name).name.normalize('NFKC').toLowerCase()
@@ -33,4 +94,4 @@ async function listVideos(folder, current, mode) {
   }))
 }
 
-module.exports = { modes, series, listVideos }
+module.exports = { modes, series, listVideos, sortModes, sortVideos, parseSort }

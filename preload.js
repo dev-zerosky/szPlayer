@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('player', {
   onWindowMode: callback => ipcRenderer.on('window-mode', (_, enabled) => callback(enabled)),
   resizePlayer: (width, height) => ipcRenderer.send('resize-player', width, height),
   playlist: (name, mode, url) => ipcRenderer.invoke('playlist-files', name, mode, url),
+  sortPlaylist: (...args) => ipcRenderer.invoke('playlist-sort', ...args),
   playlistDrop: files => ipcRenderer.invoke('playlist-drop', files.map(file => webUtils.getPathForFile(file))),
   windows: process.platform === 'win32',
   drop: file => {

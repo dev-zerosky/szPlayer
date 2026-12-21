@@ -52,6 +52,9 @@ let listReady
 let idleTimer
 let controls
 const settings = window.player.loadSettings(localStorage.getItem('playlist-mode'))
+let playlistSort = settings.playlistSort || 'explorer'
+let playlistDescending = settings.playlistDescending === true
+let sortRequest = 0
 const locales = settings.locales
 const fullBar = document.querySelector('#title-bar')
 const fullTitle = fullBar.querySelector('span')
@@ -330,10 +333,44 @@ async function loadList() {
     items = result
     current = items.findIndex(item => item.name === fileName)
     renderList()
+    await sortList()
+    if (token !== revision) return
     if (video.ended && !video.loop) selectTrack(current + 1)
   } catch {
     if (token === revision) clearList('failed')
   }
+}
+
+async function sortList() {
+  const request = ++sortRequest
+  if (items.length < 2) return
+  const snapshot = items.slice()
+  const urls = snapshot.map(item => item.url)
+  const sorted = await window.player.sortPlaylist(urls, playlistSort, playlistDescending, video.src)
+  if (request !== sortRequest || sorted.length !== items.length || reorder ||
+      snapshot.length !== items.length || snapshot.some((item, i) => items[i] !== item)) return
+  const active = items[current]
+  const next = items[resumeIndex]
+  const rows = new Map(items.map(item => [item.url, item]))
+  items = sorted.map(url => rows.get(url))
+  current = items.indexOf(active)
+  if (current < 0 && next) resumeIndex = items.indexOf(next)
+  renderList()
+}
+
+function sortMenu() {
+  const fields = { explorer: t.sortExplorer, name: t.sortName, modified: t.sortModified,
+    created: t.sortCreated, size: t.sortSize }
+  return [
+    ...Object.entries(fields).map(([key, label]) => ({
+      label, command: 'sort-' + key, checked: playlistSort === key, radio: true
+    })),
+    ...['ascending', 'descending'].map(direction => ({
+      label: t[direction], command: 'sort-' + direction, radio: true,
+      disabled: playlistSort === 'explorer',
+      checked: playlistSort !== 'explorer' && playlistDescending === (direction === 'descending')
+    }))
+  ]
 }
 
 function changeMode(value) {
@@ -643,9 +680,10 @@ window.addEventListener('contextmenu', async event => {
       { label: t.showList, key: mod + 'P', command: 'playlist' },
       { label: t.previous, key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
       { label: t.next, key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
-      ...Array.from(mode.options, option => ({
+      { label: t.mode, children: Array.from(mode.options, option => ({
         label: option.text, command: 'mode-' + option.value, checked: option.selected, radio: true
-      }))
+      })) },
+      { label: t.sortBy, children: sortMenu() }
     ] },
     { label: t.language, children: Object.entries(locales).map(([code, locale]) => ({
       label: locale.name, command: 'language-' + code, checked: code === language, radio: true
@@ -689,6 +727,13 @@ async function runCommand(name) {
   if (name === 'previous') return selectTrack(previousIndex())
   if (name === 'next') return selectTrack(nextIndex())
   if (name.startsWith('mode-')) return changeMode(name.slice(5))
+  if (name.startsWith('sort-')) {
+    const value = name.slice(5)
+    if (value === 'ascending' || value === 'descending') playlistDescending = value === 'descending'
+    else playlistSort = value
+    window.player.saveSettings({ playlistSort, playlistDescending })
+    return sortList()
+  }
   if (name === 'close' && video.src) {
     clearFailure()
     controls.reset()

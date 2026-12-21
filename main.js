@@ -158,9 +158,6 @@ function createWindow(pendingVideo) {
   }
 
   const contents = window.webContents
-  const doubleClickMs = process.platform === 'win32'
-    ? require('koffi').load('user32.dll').func('uint32_t __stdcall GetDoubleClickTime()')()
-    : 500
   let savingFrame = false
   contents.ipc.handle('save-frame', async (event, bytes, name, timestamp) => {
     if (event.senderFrame !== contents.mainFrame || savingFrame ||
@@ -255,6 +252,14 @@ function createWindow(pendingVideo) {
         return { name: path.basename(file), url }
       })
   })
+  contents.ipc.handle('playlist-sort', async (event, urls, key, descending, currentUrl) => {
+    if (event.senderFrame !== contents.mainFrame || !playlist.sortModes.includes(key) ||
+        !Array.isArray(urls) || urls.length > knownVideos.size || !urls.every(url => knownVideos.has(url))) return []
+    const byFile = new Map(urls.map(url => [knownVideos.get(url), url]))
+    const folder = path.dirname(knownVideos.get(currentUrl) || byFile.keys().next().value || '.')
+    const sorted = await playlist.sortVideos([...byFile.keys()], key, descending === true, folder)
+    return sorted.map(file => byFile.get(file))
+  })
   window.webContents.ipc.handle('playlist-files', async (event, name, mode, url) => {
     if (event.senderFrame !== window.webContents.mainFrame ||
         typeof name !== 'string' || path.basename(name) !== name || !associations.extension(name)) return []
@@ -270,7 +275,7 @@ function createWindow(pendingVideo) {
 
   window.webContents.ipc.on('settings-init', (event, legacyMode) => {
     event.returnValue = { ...settings.initialize(legacyMode), language: settings.language, locales,
-      title: window.getTitle(), maximized: window.isMaximized(), doubleClickMs }
+      title: window.getTitle(), maximized: window.isMaximized() }
   })
   window.webContents.ipc.on('settings-update', (event, values) => {
     if (event.senderFrame !== window.webContents.mainFrame) return
