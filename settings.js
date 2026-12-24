@@ -21,7 +21,12 @@ function playback(values, previous) {
     result.volume = Math.round(values.volume * 100) / 100
   }
   if (Number.isFinite(values?.speed) && values.speed >= 0.25 && values.speed <= 4) result.speed = values.speed
-  for (const key of ['muted', 'repeat', 'multipleWindows', 'resume', 'pinned', 'captions', 'thumbnails']) {
+  for (const [key, min, max] of [['captionSize', 60, 200], ['captionBottom', 0, 40], ['captionEdge', 0, 4]]) {
+    if (Number.isInteger(values?.[key]) && values[key] >= min && values[key] <= max) result[key] = values[key]
+  }
+  if (typeof values?.captionColor === 'string' && /^#[a-f0-9]{6}$/i.test(values.captionColor)) result.captionColor = values.captionColor
+  if (['system-ui', 'serif', 'monospace'].includes(values?.captionFont)) result.captionFont = values.captionFont
+  for (const key of ['recordRecent', 'repeatList', 'shuffle', 'preventSleep', 'muted', 'repeat', 'multipleWindows', 'resume', 'pinned', 'captions', 'thumbnails']) {
     if (typeof values?.[key] === 'boolean') result[key] = values[key]
   }
   return result
@@ -57,11 +62,18 @@ function defaultLanguage(locale) {
   return Object.hasOwn(locales, code) ? code : 'en'
 }
 
-function createSettings(directory, locale = 'en') {
+function createSettings(directory, locale = 'en', legacyDirectory) {
   const file = path.join(directory, 'settings.json')
   let saved
+  let imported = false
   try {
-    saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    try {
+      saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch (error) {
+      if (error.code !== 'ENOENT' || !legacyDirectory) throw error
+      saved = JSON.parse(fs.readFileSync(path.join(legacyDirectory, 'settings.json'), 'utf8'))
+      imported = true
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn('Cannot read settings:', error.message)
   }
@@ -69,6 +81,8 @@ function createSettings(directory, locale = 'en') {
   if (!options.language) {
     options.language = defaultLanguage(locale)
   }
+  let recent = options.recordRecent && Array.isArray(saved?.recent)
+    ? saved.recent.filter(file => typeof file === 'string' && path.isAbsolute(file)).slice(0, 10) : []
   let bounds = saved?.window
   const positions = new Map(Object.entries(saved?.positions || {}).filter(([key, value]) =>
     /^[a-f0-9]{64}$/.test(key) && Number.isFinite(value) && value > 0).slice(-100))
@@ -79,7 +93,7 @@ function createSettings(directory, locale = 'en') {
     clearTimeout(timer)
     const temp = file + '.' + process.pid + '.tmp'
     try {
-      fs.writeFileSync(temp, JSON.stringify({ ...options, positions: Object.fromEntries(positions), window: bounds }, null, 2) + '\n')
+      fs.writeFileSync(temp, JSON.stringify({ ...options, recent, positions: Object.fromEntries(positions), window: bounds }, null, 2) + '\n')
       fs.renameSync(temp, file)
     } catch (error) {
       console.warn('Cannot save settings:', error.message)
@@ -91,7 +105,14 @@ function createSettings(directory, locale = 'en') {
     timer = setTimeout(flush, 300)
   }
 
+  if (imported) flush()
   return {
+    get recent() { return [...recent] },
+    record(file) {
+      if (!options.recordRecent || !file) return
+      recent = [file, ...recent.filter(item => item !== file)].slice(0, 10)
+      schedule()
+    },
     get bounds() { return bounds },
     get language() { return options.language },
     get multipleWindows() { return options.multipleWindows === true },
@@ -118,6 +139,7 @@ function createSettings(directory, locale = 'en') {
     },
     update(values) {
       options = playback(values, options)
+      if (!options.recordRecent || values?.clearRecent === true) recent = []
       schedule()
     },
     setBounds(value) {

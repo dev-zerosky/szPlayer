@@ -46,6 +46,27 @@ const tracks = document.querySelector('#tracks')
 const count = document.querySelector('#count')
 let items = []
 let current = -1
+let shuffled = []
+function resetShuffle() {
+  shuffled = []
+  if (!settings.shuffle) return
+  shuffled = items.filter(item => item !== items[current])
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const swap = shuffled[i]
+    shuffled[i] = shuffled[j]
+    shuffled[j] = swap
+  }
+  if (items[current]) shuffled.unshift(items[current])
+}
+
+function adjacent(step) {
+  const order = settings.shuffle ? shuffled : items
+  let index = current < 0 ? (settings.shuffle ? 0 : resumeIndex) + Math.min(0, step)
+    : (settings.shuffle ? order.indexOf(items[current]) : current) + step
+  if (settings.repeatList && order.length) index = (index + order.length) % order.length
+  return settings.shuffle && order[index] ? items.indexOf(order[index]) : index
+}
 let resumeIndex = 0
 let revision = 0
 let listReady
@@ -85,6 +106,7 @@ window.player.onMaximized(value => {
   updateWindowButton()
 })
 document.addEventListener('fullscreenchange', () => {
+  showControls()
   hideFullBar()
   fullBar.popover = document.fullscreenElement ? 'manual' : null
   updateWindowButton()
@@ -135,7 +157,7 @@ if (settings.migrated) localStorage.removeItem('playlist-mode')
 mode.value = settings.playlistMode
 video.volume = settings.volume / 100
 video.muted = settings.muted
-video.loop = settings.repeat
+video.loop = settings.repeat && !settings.repeatList
 if (settings.playlistWidth) panel.style.setProperty('--panel-width', settings.playlistWidth + 'px')
 video.addEventListener('volumechange', () => {
   window.player.saveSettings({ volume: video.volume * 100, muted: video.muted })
@@ -148,6 +170,7 @@ function showControls() {
 }
 
 window.addEventListener('pointermove', showControls)
+window.addEventListener('pointerdown', showControls)
 video.addEventListener('pause', showControls)
 video.addEventListener('playing', showControls)
 
@@ -171,11 +194,11 @@ function selectTrack(index) {
 }
 
 function nextIndex() {
-  return current < 0 ? resumeIndex : current + 1
+  return adjacent(1)
 }
 
 function previousIndex() {
-  return current < 0 ? resumeIndex - 1 : current - 1
+  return adjacent(-1)
 }
 
 function removeTrack(item) {
@@ -207,10 +230,12 @@ tracks.addEventListener('keydown', event => {
 function clearList(text) {
   cancelReorder()
   items = []
+  shuffled = []
   current = -1
   resumeIndex = 0
   controls?.refresh()
   count.textContent = ''
+  tracks.dataset.empty = ''
   const note = document.createElement('p')
   note.dataset.message = text
   note.textContent = t[text]
@@ -219,6 +244,7 @@ function clearList(text) {
 
 function renderList(scroll = true) {
   cancelReorder()
+  resetShuffle()
   const rows = document.createDocumentFragment()
   items.forEach(({ name }, index) => {
     const row = document.createElement('button')
@@ -231,6 +257,7 @@ function renderList(scroll = true) {
     rows.append(row)
   })
   tracks.replaceChildren(rows)
+  updateRows()
   highlight(scroll)
 }
 
@@ -335,7 +362,7 @@ async function loadList() {
     renderList()
     await sortList()
     if (token !== revision) return
-    if (video.ended && !video.loop) selectTrack(current + 1)
+    if (video.ended && !video.loop) selectTrack(nextIndex())
   } catch {
     if (token === revision) clearList('failed')
   }
@@ -376,7 +403,7 @@ function sortMenu() {
 function changeMode(value) {
   mode.value = value
   window.player.saveSettings({ playlistMode: value })
-  rebuildList()
+  if (video.src) controls.notice('modeSaved')
 }
 
 mode.addEventListener('change', () => changeMode(mode.value))
@@ -482,7 +509,7 @@ function showNotice() {
 }
 
 function helpPage(licenses) {
-  document.querySelector('#help-title').textContent = 'szPlayer · ' + (licenses ? t.licenses : t.help)
+  document.querySelector('#help-title').textContent = settings.title + ' · ' + (licenses ? t.licenses : t.help)
   licenseToggle.textContent = licenses ? '← ' + t.backHelp : t.licenses
   helpContent.hidden = licenses
   licensePanel.hidden = !licenses
@@ -564,27 +591,32 @@ function showHelp() {
   }
   append('h2', t.playback)
   append('p', t.helpOpen)
+  shortcut(t.preferences, mod + ',')
+  append('p', t.helpMore)
   shortcut(t.open + ' / ' + t.close, mod + 'O / ' + mod + 'W')
   shortcut(t.toggle, 'Space')
-  shortcut(t.loop, mod + 'L')
+  shortcut(t.repeatOne, mod + 'L')
   shortcut(t.seek5, '← / →')
   shortcut(t.seek30, mod + '← / ' + mod + '→')
   shortcut(t.volume + ' / ' + t.mute, t.wheel + ' / M')
-  shortcut(t.speed, '[ / ] / \\')
+  shortcut(t.speed, '[ / ]')
+  shortcut(t.resetSpeed, t.backslash)
+  shortcut(t.capture, 'C')
   shortcut(t.markA + ' / ' + t.markB + ' / ' + t.resetAB, 'A / B / R')
   shortcut(t.pinned, 'T')
   shortcut(t.subOpen + ' / ' + t.subShow, mod + 'U / S')
   append('p', t.helpExtra)
+  append('p', t.helpPreview)
+  append('p', t.helpFailure)
   append('h2', t.size)
   shortcut(t.videoSize + ' ' + videoScales.map(n => n * 100 + '%').join(' / '), '1 / 2 / 3')
   shortcut(t.maximize, '4')
-  shortcut(t.capture, 'C')
   shortcut(t.fullscreen, 'Enter / ' + t.doubleClick)
   append('h2', t.playlist)
   shortcut(t.showList, mod + 'P')
   shortcut(t.previous + ' / ' + t.next, 'PgUp / PgDn')
   shortcut(t.remove, 'Delete')
-  for (const text of [t.helpList, t.helpEdit, t.helpNext]) append('p', text)
+  for (const text of [t.helpList, t.helpSort, t.helpEdit, t.helpNext]) append('p', text)
   helpDialog.showModal()
   helpContent.scrollTop = 0
 }
@@ -609,7 +641,24 @@ async function resizePlayer(key) {
 }
 
 window.addEventListener('keydown', event => {
-  if (helpDialog.open || failure.open) return
+  if (document.querySelector('dialog[open]')) return
+  if (event.target.id === 'filter') {
+    if (event.key === 'Escape') event.target.blur()
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.code === 'Comma') {
+    event.preventDefault()
+    return runCommand('preferences')
+  }
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault()
+    return
+  }
+  if (event.code === 'Space' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat) runCommand('play-pause')
+    return
+  }
   if (controls.keydown(event)) return
   if (/^[1-4]$/.test(event.key) && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
@@ -642,7 +691,7 @@ window.addEventListener('keydown', event => {
 
 window.addEventListener('contextmenu', async event => {
   event.preventDefault()
-  if (helpDialog.open || failure.open) return
+  if (document.querySelector('dialog[open]')) return
   playerMenu.close()
   const row = event.target.closest('#tracks button')
   if (row) {
@@ -652,11 +701,17 @@ window.addEventListener('contextmenu', async event => {
     return
   }
   const hasVideo = Boolean(video.src && !video.error)
+  const actions = controls.menu()
+  const playLabel = !hasVideo ? t.startPlayback : video.ended ? t.replay : video.paused ? t.startPlayback : t.pausePlayback
   playerMenu.open(event, [
     { label: t.file, children: [
       { label: t.open, key: mod + 'O', command: 'open' },
-      ...(diagnosis && (!diagnosis.silentVideo || diagnosis.info) ? [{ label: t.playbackIssue, command: 'diagnosis' }] : []),
+      { label: t.recent, command: 'recent' },
       { label: t.close, key: mod + 'W', command: 'close', disabled: !video.src },
+      null,
+      { label: t.details, command: 'details', disabled: !hasVideo },
+      ...(diagnosis && (!diagnosis.silentVideo || diagnosis.info) ? [{ label: t.playbackIssue, command: 'diagnosis' }] : []),
+      null,
       { label: t.openOptions, children: [
         { label: t.multipleWindows, command: 'multiple-windows', checked: multipleWindows },
         { label: t.resume, command: 'resume', checked: controls.resumeEnabled() },
@@ -664,37 +719,70 @@ window.addEventListener('contextmenu', async event => {
       ] }
     ] },
     { label: t.playback, children: [
-      { label: t.toggle, key: 'Space', command: 'play-pause', disabled: !hasVideo },
-      { label: t.loop, key: mod + 'L', command: 'loop', checked: video.loop },
-      ...controls.menu(),
+      { label: playLabel, key: 'Space', command: 'play-pause', disabled: !hasVideo },
+      null,
+      { label: t.previous, key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
+      { label: t.next, key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
+      null,
+      actions.speed,
+      { label: t.loop, children: [
+        { label: t.repeatOff, command: 'repeat-none', checked: !video.loop && !settings.repeatList, radio: true },
+        { label: t.repeatOne, command: 'repeat-one', key: mod + 'L', checked: video.loop, radio: true },
+        { label: t.repeatList, command: 'repeat-all', checked: !!settings.repeatList, radio: true }
+      ] },
+      { label: t.shuffle, command: 'shuffle', checked: !!settings.shuffle },
+      actions.ab,
+      null,
+      { label: t.mute, key: 'M', command: 'mute', checked: video.muted },
+      actions.thumbnails
+    ] },
+    { label: t.display, children: [
+      { label: document.fullscreenElement ? t.exitFullscreen : t.fullscreen, key: 'Enter', command: 'fullscreen' },
+      actions.pinned,
+      null,
       { label: t.size, children: [
         ...videoScales.map((scale, index) => ({
           label: t.videoSize + ' ' + scale * 100 + '%', key: String(index + 1),
           command: 'size-' + (index + 1), disabled: !hasVideo || !video.videoWidth
         })),
-        { label: t.maximize, key: '4', command: 'size-4' },
-        { label: t.fullscreen, key: 'Enter', command: 'fullscreen', checked: Boolean(document.fullscreenElement) }
-      ] }
+        { label: t.maximize, key: '4', command: 'size-4' }
+      ] },
+      null,
+      actions.capture
     ] },
+    actions.subtitle,
     { label: t.playlist, children: [
-      { label: t.showList, key: mod + 'P', command: 'playlist' },
-      { label: t.previous, key: 'PgUp', command: 'previous', disabled: previousIndex() < 0 },
-      { label: t.next, key: 'PgDn', command: 'next', disabled: nextIndex() >= items.length },
+      { label: panel.hidden ? t.openList : t.hideList, key: mod + 'P', command: 'playlist' },
+      null,
       { label: t.mode, children: Array.from(mode.options, option => ({
         label: option.text, command: 'mode-' + option.value, checked: option.selected, radio: true
       })) },
-      { label: t.sortBy, children: sortMenu() }
+      { label: t.sortBy, children: sortMenu() },
+      null,
+      { label: t.rebuildList, command: 'rebuild-list', disabled: !video.src.startsWith('file:') || mode.value === 'off' },
+      { label: t.clearList, command: 'clear-list', disabled: !items.length }
     ] },
-    { label: t.language, children: Object.entries(locales).map(([code, locale]) => ({
-      label: locale.name, command: 'language-' + code, checked: code === language, radio: true
-    })) },
+    null,
+    { label: t.preferences, command: 'preferences', key: mod + ',' },
     { label: t.help, key: 'F1', command: 'help' }
   ], runCommand)
 }, true)
 
+function setRepeat(value) {
+  video.loop = value === 'one'
+  settings.repeatList = value === 'all'
+  window.player.saveSettings({ repeat: video.loop, repeatList: settings.repeatList })
+  controls.refresh()
+}
+
 window.player.onCommand(runCommand)
 async function runCommand(name) {
   playerMenu.close()
+  const support = document.querySelector('#support')
+  if (support.open) {
+    if (name === 'close') support.close()
+    return
+  }
   if (failure.open) {
     if (name === 'close') failure.close()
     if (name !== 'open') return
@@ -709,14 +797,15 @@ async function runCommand(name) {
     }
     return
   }
+  if (document.querySelector('#preferences').open) {
+    if (name === 'close') document.querySelector('#preferences').close()
+    return
+  }
+  if (extraCommand(name)) return
   if (name === 'help') return showHelp()
   if (controls.command(name)) return
   if (name === 'multiple-windows') return window.player.saveSettings({ multipleWindows: !multipleWindows })
-  if (name.startsWith('language-')) {
-    applyLanguage(name.slice(9))
-    window.player.saveSettings({ language })
-    return
-  }
+  if (name.startsWith('repeat-')) return setRepeat(name.slice(7))
   if (name.startsWith('size-')) return resizePlayer(Number(name.slice(5)))
   if (name === 'fullscreen') {
     if (document.fullscreenElement) return document.exitFullscreen()
@@ -727,6 +816,12 @@ async function runCommand(name) {
   if (name === 'previous') return selectTrack(previousIndex())
   if (name === 'next') return selectTrack(nextIndex())
   if (name.startsWith('mode-')) return changeMode(name.slice(5))
+  if (name === 'rebuild-list') return rebuildList()
+  if (name === 'clear-list') {
+    revision++
+    listReady = Promise.resolve()
+    return clearList('empty')
+  }
   if (name.startsWith('sort-')) {
     const value = name.slice(5)
     if (value === 'ascending' || value === 'descending') playlistDescending = value === 'descending'
@@ -746,9 +841,7 @@ async function runCommand(name) {
     rebuildList()
     document.title = appTitle
   } else if (name === 'loop') {
-    video.loop = !video.loop
-    controls.refresh()
-    window.player.saveSettings({ repeat: video.loop })
+    setRepeat(video.loop ? 'none' : 'one')
     controls.loopNotice()
   } else if (name === 'play-pause' && video.src && !video.error) {
     if (!video.paused) return video.pause()
@@ -759,10 +852,6 @@ async function runCommand(name) {
     }
   }
 }
-
-video.addEventListener('playing', () => {
-  window.player.playing(fileName)
-})
 
 window.addEventListener('dragover', event => {
   event.preventDefault()
@@ -802,9 +891,29 @@ window.addEventListener('drop', async event => {
   }
   const extensions = await formats
   const subtitle = files.find(file => /\.(srt|vtt|smi|sami)$/i.test(file.name))
-  const file = files.find(file =>
+  const videos = files.filter(file =>
     file.type.startsWith('video/') || extensions.some(ext => file.name.toLowerCase().endsWith(ext))
   )
+  if (videos.length > 1) {
+    const token = revision
+    const dropped = await window.player.playlistDrop(videos, true)
+    if (token !== revision) return
+    if (dropped.length) {
+      revision++
+      listReady = Promise.resolve()
+      const unique = new Map()
+      for (const item of dropped) {
+        const key = window.player.windows ? item.url.toLowerCase() : item.url
+        if (!unique.has(key)) unique.set(key, item)
+      }
+      document.querySelector('#filter').value = ''
+      items = [...unique.values()]
+      current = resumeIndex = 0
+      renderList()
+      return playFile(items[0], items[0].url, true, subtitle)
+    }
+  }
+  const file = videos[0]
   if (!file && subtitle && video.src) return controls.drop(subtitle)
   if (!file) return controls.notice('dropVideo')
   if (window.player.drop(file)) pendingSubtitle = subtitle && { video: file.name, file: subtitle }
@@ -819,11 +928,13 @@ window.player.onOpen(({ name, url }) => {
 })
 
 async function playFile(file, url, fromList = false, subtitle) {
-  if (!fromList || video.src !== url || video.error) {
+  if (!fromList || video.src !== url || video.error || subtitle) {
     clearFailure()
     controls.reset()
     holdFrame()
     if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
+    settings.delay = 0
+    if (!fromList) document.querySelector('#filter').value = ''
     fileName = file.name
     document.title = `${fileName} - ${appTitle}`
     video.src = url || URL.createObjectURL(file)

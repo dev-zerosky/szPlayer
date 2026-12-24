@@ -219,7 +219,7 @@ function createControls() {
       capture: t.capture + ' (C)',
       open: t.open + ' (' + mod + 'O)', previous: t.previous + ' (PgUp)', next: t.next + ' (PgDn)',
       'play-pause': ready ? t.toggle + ' (Space)' : t.open, mute: t.mute + ' (M)',
-      loop: t.loop + ' (' + mod + 'L)', speed: t.speed, subtitle: t.subtitle + ' (S)',
+      loop: t.repeatOne + ' (' + mod + 'L)', speed: t.speed, subtitle: t.subtitle + ' (S)',
       pinned: t.pinned + ' (T)', fullscreen: (document.fullscreenElement ? t.exitFullscreen : t.fullscreen) + ' (Enter)',
       ab: a === null ? t.markA + ' (A)' : b === null ? t.markB + ' (B)' : t.resetAB + ' (R)'
     }
@@ -246,17 +246,21 @@ function createControls() {
   }
 
   function paintCaption() {
+    const now = video.currentTime - (settings.delay || 0)
     const cues = subtitle?.cues
     let text = ''
     if (showCaptions && cues) {
       let low = 0, high = cues.length
       while (low < high) {
         const mid = (low + high) >> 1
-        if (cues[mid].start <= video.currentTime) low = mid + 1
+        if (cues[mid].start <= now) low = mid + 1
         else high = mid
       }
-      const cue = cues[low - 1]
-      if (cue && video.currentTime < cue.end) text = cue.text
+      const lines = []
+      for (let i = low - 1; i >= 0 && subtitle.latestEnd[i] > now; i--) {
+        if (cues[i].end > now) lines.push(cues[i].text)
+      }
+      text = lines.reverse().join('\n')
     }
     if (captions.textContent !== text) captions.textContent = text
   }
@@ -265,7 +269,10 @@ function createControls() {
     const result = await source.catch(() => ({ error: true }))
     if (id !== request || !result) return
     if (result.error) return notice('subFail')
-    subtitle = result
+    // The latest end in each prefix lets us skip expired cues even after seeking backwards.
+    let latest = 0
+    const latestEnd = result.cues.map(cue => (latest = Math.max(latest, cue.end)))
+    subtitle = { cues: result.cues, latestEnd }
     showCaptions = true
     if (!automatic) window.player.saveSettings({ captions: true })
     paintCaption()
@@ -345,22 +352,24 @@ function createControls() {
     label: value + '×', command: 'speed-' + value, radio: true, checked: speed === value
   }))
   const subMenu = () => [
-    { label: t.subOpen, command: 'subOpen', key: mod + 'U', disabled: !video.src },
+    { label: t.subOpen, command: 'subOpen', key: mod + 'U', disabled: !video.src || !!video.error },
+    { label: t.captionSettings, command: 'captionSettings' },
     { label: t.subShow, command: 'subShow', key: 'S', checked: showCaptions }
   ]
   function menu() {
-    return [
-      { label: t.speed, children: rateMenu() },
-      { label: t.capture, command: 'capture', key: 'C', disabled: !canCapture() },
-      { label: t.subtitle, children: subMenu() },
-      { label: t.ab, children: [
-        { label: t.markA, command: 'markA', key: 'A', disabled: !video.src },
+    const canMark = Boolean(video.src && !video.error && Number.isFinite(video.duration))
+    return {
+      speed: { label: t.speed, children: rateMenu() },
+      capture: { label: t.capture, command: 'capture', key: 'C', disabled: !canCapture() },
+      subtitle: { label: t.subtitle, children: subMenu() },
+      ab: { label: t.ab, disabled: !canMark, children: [
+        { label: t.markA, command: 'markA', key: 'A', disabled: !canMark },
         { label: t.markB, command: 'markB', key: 'B', disabled: a === null },
         { label: t.resetAB, command: 'resetAB', key: 'R', disabled: a === null }
       ] },
-      { label: t.thumbnails, command: 'thumbnails', checked: preview.enabled },
-      { label: t.pinned, command: 'pinned', key: 'T', checked: pinned }
-    ]
+      thumbnails: { label: t.thumbnails, command: 'thumbnails', checked: preview.enabled },
+      pinned: { label: t.pinned, command: 'pinned', key: 'T', checked: pinned }
+    }
   }
   function command(key) {
     if (key === 'capture') {
@@ -497,8 +506,8 @@ function createControls() {
     if (['play', 'error', 'codec'].includes(noticeKey)) notify('')
   })
   return {
-    start, reset, refresh, notice, keydown, command, menu, repeatEnd,
-    loopNotice: () => notify(t.loop + '  ' + (video.loop ? t.onLabel : t.offLabel)),
+    paintCaption, time, start, reset, refresh, notice, keydown, command, menu, repeatEnd,
+    loopNotice: () => notify(t.repeatOne + '  ' + (video.loop ? t.onLabel : t.offLabel)),
     resumeEnabled: () => resume, seekNotice: () => notify(time(video.currentTime) + ' / ' + time(video.duration)),
     drop: file => loadCaption(window.player.dropSubtitle(file))
   }

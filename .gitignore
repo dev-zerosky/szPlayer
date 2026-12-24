@@ -1,4 +1,8 @@
+# Local agent instructions
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+
 # Logs
+/msix/identity.json
 logs
 *.log
 npm-debug.log*

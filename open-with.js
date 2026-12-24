@@ -29,7 +29,7 @@ async function openWith(window, file, dialog, t) {
   })
   if (result.canceled) return true
   const player = result.filePaths[0]
-  if (!player || player === process.execPath || /^szplayer(\.app)?$/i.test(path.basename(player))) return false
+  if (!player || player === process.execPath || /^sz(?:video)?player(\.app)?$/i.test(path.basename(player))) return false
   return new Promise(resolve => {
     const child = spawn(mac ? '/usr/bin/open' : player, mac ? ['-a', player, file] : [file],
       { detached: true, stdio: 'ignore', shell: false })

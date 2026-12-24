@@ -1,20 +1,10 @@
-# szPlayer
+# szVideoPlayer
 
 [한국어](./README.md) · [English](./README.en.md) · **日本語** · [简体中文](./README.zh-CN.md)
 
 Electron ベースの Windows 用動画プレーヤー。ローカルファイルとネットワーク共有上の動画に対応。
 
-[最新版をダウンロード](https://github.com/dev-zerosky/szPlayer/releases/latest/download/szPlayerSetup.exe) · [リリース一覧](https://github.com/dev-zerosky/szPlayer/releases)
-
-## インストールと更新
-
-| 項目 | 内容 |
-| --- | --- |
-| 対応環境 | Windows x64 |
-| インストール | 上のリンクから `szPlayerSetup.exe` をダウンロードして実行します。 |
-| 更新の確認 | 0.1.13 以降は起動時とその後 4 時間ごとに GitHub Releases を確認します。 |
-| 更新の適用 | バックグラウンドでダウンロードし、次回起動時に適用します。 |
-| 0.1.12 以前のバージョン | 自動移行には対応していません。旧版をアンインストールしてから、最新版をインストールしてください。 |
+**対応環境** Windows x64・ARM64 · アプリ内で更新の確認やダウンロードは行いません。
 
 ## 基本操作
 
@@ -109,18 +99,16 @@ Electron ベースの Windows 用動画プレーヤー。ローカルファイ�
 
 1. インストール版で `Ctrl+Shift+D` を押し、Windows の既定のアプリ設定を開きます。
 2. 関連付ける動画の拡張子を選択します。
-3. 既定のアプリに **szPlayer** を指定します。
+3. 既定のアプリに **szVideoPlayer** を指定します。
 
-- **登録** — 0.1.2 以降はインストール時と更新時に、現在のユーザー向けに szPlayer と対応する拡張子を登録します。
-- **確認ダイアログ** — その拡張子の既定のアプリが szPlayer でない場合は、**기본 앱 설정 열기** で設定を開けます。
-- **나중에** （後で）— アプリを再起動するまで、その拡張子については再度確認しません。
+- MSIX のインストール時に対応拡張子を登録します。既定のアプリは Windows で選択してください。
 - **エクスプローラー** — 関連付けた動画をダブルクリックすると、通常は既存のウィンドウで、複数ウィンドウを許可している場合は新しいウィンドウで再生します。
 
 ## 設定の保存
 
 | 環境 | 保存先 |
 | --- | --- |
-| Windows インストール版 | `%APPDATA%\szPlayer\settings.json` |
+| Windows インストール版 | `%APPDATA%\szVideoPlayer\settings.json` |
 | 開発環境 | `.runtime/profile/settings.json` |
 
 - **言語** — 未設定の場合は Windows の優先言語の先頭を使用します。中国語は簡体字、未対応の言語は英語で表示します。
@@ -156,18 +144,11 @@ npm run dev
 - 再読み込みや再起動時には再生中の動画が閉じます。
 - アプリを終了するとファイルの監視も終了します。
 
-### Windows x64 インストーラーのビルド
+### Windows x64・ARM64 用の MSIX バンドルのビルド
 
-1. 初回ビルドの前に `npm start` で一度起動し、Electron のバイナリを準備します。
-2. アプリを終了し、プロジェクトのルートで次のコマンドを実行します。
-
-```sh
-npm run dist:win
-```
-
-- **インストール方式** — Velopack (vpk 1.2.161)
-- **出力先** — `dist/velopack/<バージョン>/szplayer-win-Setup.exe`
-- **通常のインストール** — 必要なファイルは `szPlayerSetup.exe` のみです。
+- 仮の ID を使った未署名のテスト用パッケージ — `npm run dist:msix:test` → `dist/msix/test/`
+- Partner Center の製品 ID を設定して提出用パッケージを作成 — `npm run dist:msix` → `dist/msix/store/`
+- [MSIX · Partner Center](msix/README.md)
 
 ---
 

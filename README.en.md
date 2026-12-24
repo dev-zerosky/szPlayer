@@ -1,20 +1,10 @@
-# szPlayer
+# szVideoPlayer
 
 [한국어](./README.md) · **English** · [日本語](./README.ja.md) · [简体中文](./README.zh-CN.md)
 
 An Electron video player for Windows that plays local files and files on network shares.
 
-[Download the latest installer](https://github.com/dev-zerosky/szPlayer/releases/latest/download/szPlayerSetup.exe) · [All releases](https://github.com/dev-zerosky/szPlayer/releases)
-
-## Installation and updates
-
-| Item | Details |
-| --- | --- |
-| Platform | Windows x64 |
-| Installation | Download and run `szPlayerSetup.exe` using the link above. |
-| Update checks | Since 0.1.13, the installed app checks GitHub Releases at startup and every four hours. |
-| Updates | Updates download in the background and take effect on the next launch. |
-| Version 0.1.12 or earlier | Automatic migration is unavailable. Uninstall the old version, then run the latest installer. |
+**Platform** Windows x64 and ARM64 · The app does not check for or download updates.
 
 ## Quick start
 
@@ -105,25 +95,23 @@ Each window has its own video and playlist. The app remembers your preference ac
 
 > **Removing an item leaves the original file intact and does not interrupt playback.**
 
-## Set szPlayer as the default app in Windows
+## Set szVideoPlayer as the default app in Windows
 
 1. In the installed app, press `Ctrl+Shift+D` to open Windows default app settings.
 2. Select the video file extension you want to associate.
-3. Choose **szPlayer** as the default app.
+3. Choose **szVideoPlayer** as the default app.
 
-- **Registration** — Since 0.1.2, installation and updates register szPlayer and its supported extensions for the current user.
-- **Prompt** — If szPlayer is not the default for the extension, select **기본 앱 설정 열기** to open settings.
-- **나중에** (Later) — Skip further prompts for that extension until you restart the app.
+- MSIX registers supported extensions during installation. Choose the default player in Windows.
 - **File Explorer** — Double-click an associated video to play it in the existing window, or in a new window if multiple windows are enabled.
 
 ## Saved settings
 
 | Environment | Location |
 | --- | --- |
-| Windows installation | `%APPDATA%\szPlayer\settings.json` |
+| Windows installation | `%APPDATA%\szVideoPlayer\settings.json` |
 | Development | `.runtime/profile/settings.json` |
 
-- **Language** — If no language is saved, szPlayer uses the first Windows preferred language. Chinese uses Simplified Chinese. Unsupported languages default to English.
+- **Language** — If no language is saved, szVideoPlayer uses the first Windows preferred language. Chinese uses Simplified Chinese. Unsupported languages default to English.
 - **Playback** — Loop, volume (0–100), mute
 - **Playlist** — Creation mode and panel width
 - **Windows** — Position, size, maximized state and multiple-window preference
@@ -156,18 +144,11 @@ npm run dev
 - Reloading or restarting closes the current video.
 - File watching stops when the app exits.
 
-### Build the Windows x64 installer
+### Build an MSIX bundle for Windows x64 and ARM64
 
-1. Before the first build, run `npm start` once to prepare the Electron binary.
-2. Close the app and run the build command from the project root.
-
-```sh
-npm run dist:win
-```
-
-- **Installer** — Velopack (vpk 1.2.161)
-- **Output** — `dist/velopack/<version>/szplayer-win-Setup.exe`
-- **For end users** — Only `szPlayerSetup.exe` is required.
+- Unsigned test package with a temporary identity — `npm run dist:msix:test` → `dist/msix/test/`
+- Store submission after configuring the Partner Center identity — `npm run dist:msix` → `dist/msix/store/`
+- [MSIX · Partner Center](msix/README.md)
 
 ---
 

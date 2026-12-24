@@ -55,6 +55,10 @@ window.addEventListener('click', event => {
 }, true)
 
 contextBridge.exposeInMainWorld('player', {
+  displayAwake: active => ipcRenderer.send('display-awake', active),
+  recordVideo: url => ipcRenderer.send('record-video', url),
+  recentVideos: () => ipcRenderer.invoke('recent-videos'),
+  openRecent: index => ipcRenderer.send('open-recent', index),
   saveFrame: (bytes, name, timestamp) => ipcRenderer.invoke('save-frame', bytes, name, timestamp),
   mediaInfo: url => ipcRenderer.invoke('media-info', url),
   openWith: url => ipcRenderer.invoke('open-with', url),
@@ -71,13 +75,15 @@ contextBridge.exposeInMainWorld('player', {
   toggleMaximize: () => ipcRenderer.send('window-action', 'toggle-maximize'),
   onMaximized: callback => ipcRenderer.on('maximized', (_, maximized) => callback(maximized)),
   closeWindow: () => ipcRenderer.send('window-action', 'close'),
+  openKoFi: () => ipcRenderer.invoke('open-ko-fi'),
   licenses: () => ipcRenderer.invoke('license-notices'),
   chromiumNotices: () => ipcRenderer.invoke('chromium-notices'),
   onWindowMode: callback => ipcRenderer.on('window-mode', (_, enabled) => callback(enabled)),
   resizePlayer: (width, height) => ipcRenderer.send('resize-player', width, height),
   playlist: (name, mode, url) => ipcRenderer.invoke('playlist-files', name, mode, url),
   sortPlaylist: (...args) => ipcRenderer.invoke('playlist-sort', ...args),
-  playlistDrop: files => ipcRenderer.invoke('playlist-drop', files.map(file => webUtils.getPathForFile(file))),
+  playlistDrop: (files, replace = false) => ipcRenderer.invoke('playlist-drop',
+    files.map(file => webUtils.getPathForFile(file)), replace),
   windows: process.platform === 'win32',
   drop: file => {
     const path = webUtils.getPathForFile(file)
@@ -87,6 +93,5 @@ contextBridge.exposeInMainWorld('player', {
   onCommand: callback => ipcRenderer.on('player-command', (_, name) => callback(name)),
   formats: () => ipcRenderer.invoke('video-formats'),
   openDefaultApps: () => ipcRenderer.send('open-default-apps'),
-  playing: name => ipcRenderer.send('video-playing', name),
   onOpen: callback => ipcRenderer.on('open-video', (_, video) => callback(video))
 })

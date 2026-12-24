@@ -1,20 +1,10 @@
-# szPlayer
+# szVideoPlayer
 
 [한국어](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **简体中文**
 
 基于 Electron 的 Windows 视频播放器，支持本地文件和网络共享文件。
 
-[下载最新安装程序](https://github.com/dev-zerosky/szPlayer/releases/latest/download/szPlayerSetup.exe) · [所有版本](https://github.com/dev-zerosky/szPlayer/releases)
-
-## 安装与更新
-
-| 项目 | 说明 |
-| --- | --- |
-| 运行环境 | Windows x64 |
-| 安装方法 | 从上方链接下载并运行 `szPlayerSetup.exe`。 |
-| 检查更新 | 从 0.1.13 版起，安装版会在启动时及之后每隔 4 小时检查 GitHub Releases。 |
-| 应用更新 | 更新会在后台下载，下次启动时生效。 |
-| 0.1.12 及更早版本 | 不支持自动迁移。请先卸载旧版，再运行最新的安装程序。 |
+**运行环境** Windows x64 和 ARM64 · 应用不会自行检查或下载更新。
 
 ## 快速上手
 
@@ -105,22 +95,20 @@
 
 > **移除列表项不会删除原文件，也不会中断正在播放的视频。**
 
-## 将 szPlayer 设为 Windows 默认应用
+## 将 szVideoPlayer 设为 Windows 默认应用
 
 1. 在安装版中按 `Ctrl+Shift+D` 打开 Windows 默认应用设置。
 2. 选择要关联的视频文件扩展名。
-3. 选择 **szPlayer** 作为默认应用。
+3. 选择 **szVideoPlayer** 作为默认应用。
 
-- **注册** — 从 0.1.2 版起，安装和更新时会为当前用户注册 szPlayer 及其支持的扩展名。
-- **设置提示** — 如果当前扩展名未关联到 szPlayer，可点击 **기본 앱 설정 열기** 打开设置。
-- **나중에** （稍后）— 在应用重启之前，不再针对该扩展名提示。
+- MSIX 安装时会注册支持的扩展名。请在 Windows 中选择默认应用。
 - **文件资源管理器** — 双击已关联的视频，默认在现有窗口播放。允许多窗口时会在新窗口播放。
 
 ## 设置保存
 
 | 环境 | 保存位置 |
 | --- | --- |
-| Windows 安装版 | `%APPDATA%\szPlayer\settings.json` |
+| Windows 安装版 | `%APPDATA%\szVideoPlayer\settings.json` |
 | 开发环境 | `.runtime/profile/settings.json` |
 
 - **语言** — 如果尚未保存语言设置，则使用 Windows 首选语言列表中的第一种语言。中文使用简体，未支持的语言默认使用英语。
@@ -156,18 +144,11 @@ npm run dev
 - 重新加载或重启时会关闭当前视频。
 - 退出应用后停止监视文件。
 
-### 构建 Windows x64 安装程序
+### 为 Windows x64 和 ARM64 构建 MSIX 捆绑包
 
-1. 首次构建前，先执行一次 `npm start`，准备好 Electron 二进制文件。
-2. 关闭应用，在项目根目录执行以下命令。
-
-```sh
-npm run dist:win
-```
-
-- **安装方式** — Velopack (vpk 1.2.161)
-- **输出路径** — `dist/velopack/<版本>/szplayer-win-Setup.exe`
-- **普通安装** — 只需 `szPlayerSetup.exe` 一个文件。
+- 使用临时标识的未签名测试包 — `npm run dist:msix:test` → `dist/msix/test/`
+- 配置 Partner Center 产品标识后生成提交包 — `npm run dist:msix` → `dist/msix/store/`
+- [MSIX · Partner Center](msix/README.md)
 
 ---
 

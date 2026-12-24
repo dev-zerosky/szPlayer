@@ -32,7 +32,9 @@ async function inspect(file) {
       const { bytesRead } = await handle.read(buffer, 0, size, offset)
       return buffer.subarray(0, bytesRead)
     })
-    return describe(result.media?.track || [])
+    const tracks = result.media?.track || []
+    const fps = Number(tracks.find(track => track['@type'] === 'Video')?.FrameRate)
+    return { ...describe(tracks), bytes: stat.size, fps: Number.isFinite(fps) ? fps : null }
   } finally {
     media?.close()
     await handle.close()

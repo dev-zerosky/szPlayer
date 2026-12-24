@@ -1,20 +1,10 @@
-# szPlayer
+# szVideoPlayer
 
 **한국어** · [English](./README.en.md) · [日本語](./README.ja.md) · [简体中文](./README.zh-CN.md)
 
 Electron 기반 Windows용 동영상 플레이어 · 로컬 파일 및 네트워크 공유 파일 지원
 
-[최신 설치 파일 다운로드](https://github.com/dev-zerosky/szPlayer/releases/latest/download/szPlayerSetup.exe) · [버전별 릴리스](https://github.com/dev-zerosky/szPlayer/releases)
-
-## 설치 및 업데이트
-
-| 항목 | 안내 |
-| --- | --- |
-| 설치 환경 | Windows x64 |
-| 설치 방법 | 위 링크에서 `szPlayerSetup.exe`를 다운로드한 뒤 실행 |
-| 업데이트 확인 | 0.1.13부터 앱 시작 시 및 이후 4시간마다 GitHub Releases 확인 |
-| 업데이트 적용 | 백그라운드에서 다운로드 후 다음 실행 시 적용 |
-| 0.1.12 이하 사용자 | 자동 전환은 지원하지 않습니다. 기존 버전을 제거한 뒤 최신 설치 파일을 실행하세요. |
+**지원 환경** Windows x64 및 ARM64 · 앱 자체에서 업데이트를 확인하거나 다운로드하지 않습니다.
 
 ## 빠른 시작
 
@@ -109,18 +99,16 @@ Electron 기반 Windows용 동영상 플레이어 · 로컬 파일 및 네트워
 
 1. 설치본에서 `Ctrl+Shift+D`로 Windows 기본 앱 설정 열기
 2. 연결할 동영상 확장자 선택
-3. 기본 앱으로 **szPlayer** 지정
+3. 기본 앱으로 **szVideoPlayer** 지정
 
-- **등록** — 0.1.2부터 설치 및 업데이트 시 현재 사용자의 기본 앱 목록에 szPlayer와 지원 확장자 등록
-- **연결 안내** — 연결되지 않은 확장자의 영상 재생 시 설정을 열지 확인
-- **나중에** — 앱을 다시 실행할 때까지 해당 확장자에 대한 안내 생략
+- MSIX 설치 시 Windows에 지원 확장자를 등록합니다. 기본 앱은 직접 선택하세요.
 - **탐색기에서 열기** — 연결된 파일을 더블클릭하면 기본적으로 기존 창에서 재생하며, 여러 창을 허용한 경우 새 창에서 재생
 
 ## 설정 저장
 
 | 구분 | 저장 위치 |
 | --- | --- |
-| Windows 설치본 | `%APPDATA%\szPlayer\settings.json` |
+| Windows 설치본 | `%APPDATA%\szVideoPlayer\settings.json` |
 | 개발 환경 | `.runtime/profile/settings.json` |
 
 - **언어** — 저장된 값이 없으면 Windows의 첫 번째 기본 설정 언어 사용 (중국어는 간체, 미지원 언어는 영어)
@@ -156,18 +144,11 @@ npm run dev
 - 새로고침 또는 재시작 시 재생 중인 영상 닫기
 - 앱 종료 시 파일 감시 종료
 
-### Windows x64 설치 파일 빌드
+### Windows x64 및 ARM64용 MSIX 번들 빌드
 
-1. 최초 빌드 전 `npm start`로 한 번 실행해 Electron 바이너리 준비
-2. 앱 종료 후 프로젝트 루트에서 빌드 명령 실행
-
-```sh
-npm run dist:win
-```
-
-- **설치 방식** — Velopack (vpk 1.2.161)
-- **생성 경로** — `dist/velopack/<버전>/szplayer-win-Setup.exe`
-- **일반 설치에 필요한 파일** — `szPlayerSetup.exe` 하나
+- 임시 ID를 사용하는 미서명 검증용 패키지 — `npm run dist:msix:test` → `dist/msix/test/`
+- Partner Center 제품 ID 입력 후 제출용 패키지 생성 — `npm run dist:msix` → `dist/msix/store/`
+- [MSIX · Partner Center](msix/README.md)
 
 ---
 

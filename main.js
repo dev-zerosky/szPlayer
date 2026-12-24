@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, screen } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, screen, powerSaveBlocker } = require('electron')
 const { createSettings, restoreBounds, stableBounds } = require('./settings')
 const path = require('node:path')
 const { readFile, writeFile } = require('node:fs/promises')
@@ -9,8 +9,7 @@ const subtitles = require('./subtitles')
 const { probe } = require('./media-info')
 const openWith = require('./open-with')
 const locales = require('./locales.json')
-const { version } = require('./package.json')
-const onPlayback = associations.playbackHandler(require('electron'))
+const { version, productName } = require('./package.json')
 const players = new Map()
 let settings
 
@@ -21,12 +20,11 @@ async function readNotices(credits) {
     ? path.join(process.resourcesPath, 'licenses', name + '.txt')
     : path.join(__dirname, 'node_modules', name, 'LICENSE')
   const files = [
-    ['szPlayer ' + version, path.join(__dirname, 'LICENSE')],
+    [productName + ' ' + version, path.join(__dirname, 'LICENSE')],
     ['Electron ' + process.versions.electron, path.join(runtime, 'LICENSE')],
     ['electron-builder', tool('electron-builder')],
     ['MediaInfo.js', path.join(__dirname, 'node_modules', 'mediainfo.js', 'LICENSE.txt'), 'BSD-2-Clause'],
-    ['Koffi', app.isPackaged ? tool('koffi') : path.join(__dirname, 'node_modules', 'koffi', 'LICENSE.txt')],
-    ['Velopack', path.join(__dirname, 'assets', 'Velopack-LICENSE.txt')]
+    ['Koffi', app.isPackaged ? tool('koffi') : path.join(__dirname, 'node_modules', 'koffi', 'LICENSE.txt')]
   ]
   return Promise.all(files.map(async ([name, file, license = 'MIT']) => ({
     name, license, text: await readFile(file, 'utf8').catch(() => null)
@@ -115,10 +113,10 @@ function createWindow(pendingVideo) {
       initial[axis] = next + initial[size] <= area[axis] + area[size] ? next : area[axis]
     }
   }
-  const titleWithVersion = title => `${title || 'szPlayer'} v${version}`
+  const titleWithVersion = title => `${title || productName} v${version}`
   const window = new BrowserWindow({
     frame: false,
-    title: titleWithVersion('szPlayer'),
+    title: titleWithVersion(productName),
     icon: path.join(__dirname, 'assets', 'zerosky.ico'),
     ...initial,
     show: false,
@@ -166,7 +164,7 @@ function createWindow(pendingVideo) {
         typeof name !== 'string' || !/^\d{1,12}$/.test(String(timestamp))) return 'captureError'
     savingFrame = true
     try {
-      const stem = path.parse(name).name.replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 80) || 'szPlayer'
+      const stem = path.parse(name).name.replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 80) || productName
       const result = await dialog.showSaveDialog(window, {
         title: locales[settings.language].capture,
         defaultPath: stem + '-' + timestamp + '.png',
@@ -181,6 +179,35 @@ function createWindow(pendingVideo) {
     } finally {
       savingFrame = false
     }
+  })
+  let blocker
+  function releaseDisplay() {
+    if (blocker !== undefined) powerSaveBlocker.stop(blocker)
+    blocker = undefined
+  }
+  window.once('closed', releaseDisplay)
+  contents.on('render-process-gone', releaseDisplay)
+  contents.on('did-start-loading', releaseDisplay)
+  contents.ipc.on('display-awake', (event, active) => {
+    if (event.senderFrame !== contents.mainFrame) return
+    if (active !== true) releaseDisplay()
+    else if (blocker === undefined) blocker = powerSaveBlocker.start('prevent-display-sleep')
+  })
+  contents.ipc.on('record-video', (event, url) => {
+    if (event.senderFrame === contents.mainFrame) settings.record(knownVideos.get(url))
+  })
+  const recentChoices = new Map()
+  contents.ipc.handle('recent-videos', event => {
+    if (event.senderFrame !== contents.mainFrame) return []
+    recentChoices.clear()
+    return settings.recent.filter(file => associations.extension(file)).map((file, index) => {
+      recentChoices.set(index, file)
+      return path.basename(file)
+    })
+  })
+  contents.ipc.on('open-recent', (event, index) => {
+    const file = recentChoices.get(index)
+    if (event.senderFrame === contents.mainFrame && file && settings.recent.includes(file)) openVideo(file)
   })
   let inspection, choosingPlayer = false
   window.once('closed', () => inspection?.abort())
@@ -233,6 +260,15 @@ function createWindow(pendingVideo) {
     }
     event.returnValue = position
   })
+  contents.ipc.handle('open-ko-fi', async event => {
+    if (event.senderFrame !== contents.mainFrame) return false
+    try {
+      await shell.openExternal('https://ko-fi.com/devzerosky/?hidefeed=true&widget=true&embed=true&preview=true')
+      return true
+    } catch {
+      return false
+    }
+  })
   contents.ipc.handle('license-notices', event => {
     if (event.senderFrame === contents.mainFrame) return readNotices(false)
   })
@@ -242,10 +278,15 @@ function createWindow(pendingVideo) {
   players.set(contents, openVideo)
   window.once('closed', () => players.delete(contents))
 
-  window.webContents.ipc.handle('playlist-drop', (event, files) => {
+  window.webContents.ipc.handle('playlist-drop', (event, files, replace) => {
     if (event.senderFrame !== window.webContents.mainFrame || !Array.isArray(files)) return []
-    return files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
-      .map(file => {
+    const videos = files.filter(file => typeof file === 'string' && path.isAbsolute(file) && associations.extension(file))
+    if (replace === true && videos.length) {
+      knownVideos.clear()
+      droppedFolders.clear()
+      videoFolder = path.dirname(videos[0])
+    }
+    return videos.map(file => {
         const url = pathToFileURL(file).href
         knownVideos.set(url, file)
         droppedFolders.set(url, path.dirname(file))
@@ -329,11 +370,10 @@ function createWindow(pendingVideo) {
     if (action === 'close') window.close()
   })
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.key === 'Tab' && !input.alt && !input.control && !input.meta) event.preventDefault()
     if (input.shift || input.alt) return
     const shortcut = input.control || input.meta
     const command = shortcut ? { KeyO: 'open', KeyW: 'close', KeyL: 'loop', KeyP: 'playlist' }[input.code]
-      : { Space: 'play-pause', PageUp: 'previous', PageDown: 'next', F1: 'help' }[input.code]
+      : { PageUp: 'previous', PageDown: 'next', F1: 'help' }[input.code]
     if (!command) return
     event.preventDefault()
     if (input.type === 'keyDown' && !input.isAutoRepeat) window.webContents.send('player-command', command)
@@ -401,11 +441,6 @@ function createWindow(pendingVideo) {
 }
 
 async function start() {
-  if (app.isPackaged && process.platform === 'win32') {
-    require('velopack').VelopackApp.build()
-      .onBeforeUninstallFastCallback(associations.unregisterSync)
-      .run()
-  }
   if (!app.requestSingleInstanceLock()) return app.quit()
   const pending = []
   app.on('second-instance', (_, args) => {
@@ -414,19 +449,16 @@ async function start() {
     else pending.push(file)
   })
   await app.whenReady()
-  settings = createSettings(app.getPath('userData'), app.getPreferredSystemLanguages()[0] || app.getLocale())
+  const userData = app.getPath('userData')
+  const legacyDirectory = app.isPackaged && userData === path.join(app.getPath('appData'), productName)
+    ? path.join(app.getPath('appData'), 'szPlayer') : undefined
+  settings = createSettings(userData, app.getPreferredSystemLanguages()[0] || app.getLocale(), legacyDirectory)
   ipcMain.handle('video-formats', () => associations.formats)
-  if (app.isPackaged && process.platform === 'win32' &&
-      require('node:fs').existsSync(path.resolve(path.dirname(process.execPath), '..', 'Update.exe'))) {
-    associations.ensureRegistered(process.execPath).catch(console.warn)
-    require('./updates')()
+  if (process.platform === 'win32') {
     ipcMain.on('open-default-apps', event => {
-      if (!players.has(event.sender)) return
-      shell.openExternal(associations.settingsUrl).catch(error => console.warn(error.message))
-    })
-    ipcMain.on('video-playing', (event, name) => {
-      if (!players.has(event.sender) || typeof name !== 'string') return
-      onPlayback(BrowserWindow.fromWebContents(event.sender), associations.extension(name))
+      if (players.has(event.sender) && event.senderFrame === event.sender.mainFrame) {
+        shell.openExternal('ms-settings:defaultapps').catch(error => console.warn(error.message))
+      }
     })
   }
   if (!app.isPackaged && process.argv.includes('--dev')) {
